@@ -13,6 +13,7 @@
  *    documento — apenas contagens e trechos limitados (DIAGNOSTICO_TRECHO_MAX).
  */
 import {
+  DANFE_REGIONS,
   DANFE_TRACKED_FIELDS,
   danfeFieldNotes,
   danfeFieldSummary,
@@ -172,7 +173,12 @@ export interface DanfeDiagnostic {
       pageOcrMarcadores: Array<{ marcador: string; linhas: string[] }>;
       regionOcr: Array<{
         indiceRegiao: number;
+        regiao: string;
         caracteres: number;
+        linhas: number;
+        /** Texto OCR da região: produtos até 2.200 caracteres; demais até 500. */
+        trecho: string;
+        trechoTruncado: boolean;
         marcadores: Array<{ marcador: string; linhas: string[] }>;
       }>;
       mergedOcrCaracteres: number | null;
@@ -429,11 +435,23 @@ export function buildDanfeDiagnostic(input: DanfeDiagnosticInput): DanfeDiagnost
           camadaMarcadores,
           pageOcrCaracteres: pageOcr?.length ?? null,
           pageOcrMarcadores,
-          regionOcr: regionOcr.map((texto, index) => ({
-            indiceRegiao: index,
-            caracteres: texto?.length ?? 0,
-            marcadores: linhasRelevantesDe(texto),
-          })),
+          regionOcr: regionOcr.map((texto, index) => {
+            const regiao = DANFE_REGIONS[index]?.key ?? `regiao-${index}`;
+            // A região de produtos é a evidência principal para investigar
+            // "Itens (0)". O trecho permite inspecionar localmente as linhas
+            // reais do OCR sem compartilhar o PDF/binário original.
+            const limite = regiao === "produtos" ? 2200 : 500;
+            const amostra = trechoDe(texto, limite);
+            return {
+              indiceRegiao: index,
+              regiao,
+              caracteres: texto?.length ?? 0,
+              linhas: countTextLines(texto),
+              trecho: amostra.trecho,
+              trechoTruncado: amostra.trechoTruncado,
+              marcadores: linhasRelevantesDe(texto),
+            };
+          }),
           mergedOcrCaracteres: mergedOcr?.length ?? null,
           mergedOcrMarcadores,
           linhasPorFonte: [

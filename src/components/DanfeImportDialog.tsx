@@ -297,7 +297,10 @@ async function ocrDanfeRegions(
     if (!cropCtx) continue;
     cropCtx.drawImage(canvas, x, y, width, height, 0, 0, width, height);
     const text = await runTesseractOcr(crop);
-    if (text.trim()) texts.push(text.trim());
+    // Mantém um slot por região, inclusive quando vazio: o índice precisa
+    // continuar alinhado a DANFE_REGIONS para o diagnóstico indicar se a falha
+    // ocorreu no cabeçalho, emitente, destinatário, produtos ou totais.
+    texts.push(text.trim());
   }
 
   return texts;

@@ -248,8 +248,14 @@ export function validateDanfeFields(parsed: DanfeParseResult): DanfeFieldValidat
     build(
       "emitterCnpj",
       "CNPJ emitente",
-      Boolean(parsed.emitterCnpj && isValidCnpj(parsed.emitterCnpj)),
-      "CNPJ do emitente ausente ou com dígito verificador inválido.",
+      Boolean(
+        parsed.emitterCnpj &&
+        isValidCnpj(parsed.emitterCnpj) &&
+        (!keyParts || digitsFromOcr(parsed.emitterCnpj) === keyParts.emitterCnpjDigits)
+      ),
+      keyParts
+        ? "CNPJ do emitente ausente, inválido ou divergente da chave de acesso."
+        : "CNPJ do emitente ausente ou com dígito verificador inválido.",
     ),
     build(
       "emitterName",
@@ -1429,6 +1435,38 @@ function nameLabelValue(line: string, next?: string): string | undefined {
 }
 
 /**
+ * No canhoto padrão da DANFE, a frase "RECEBEMOS DE ... OS PRODUTOS
+ * CONSTANTES DA NOTA FISCAL" identifica explicitamente o emitente. É uma
+ * evidência estrutural diferente do bloco do transportador (que aparece
+ * adiante e pode ter outro CNPJ/nome).
+ *
+ * Só é usada quando a chave de acesso é válida e o CNPJ extraído da chave
+ * também passa na validação própria de CNPJ. O texto capturado ainda precisa
+ * conter uma razão social defensável (ex.: LTDA/COMÉRCIO/COMPANY); caso
+ * contrário, o nome permanece pendente para conferência humana.
+ */
+function receiptStubEmitterName(
+  lines: string[],
+): { name: string; lineIndex: number } | undefined {
+  const recipientIndex = lines.findIndex(
+    (line) => sectionLabelMatch(line)?.key === "destinatario",
+  );
+  const headerLines = recipientIndex >= 0 ? lines.slice(0, recipientIndex) : lines;
+  const headerText = headerLines.join(" ").replace(/\s+/g, " ");
+  const match = headerText.match(
+    /RECEBEMOS\s+DE\s+(.{3,180}?)\s+OS\s+PRODUTOS?\s+CONSTANTES\s+DA\s+NOTA\s+FISCAL/i,
+  );
+  if (!match) return undefined;
+  const name = nameFromText(match[1]);
+  if (!name || !CORPORATE_HINT.test(name)) return undefined;
+  const lineIndex = Math.max(
+    0,
+    headerLines.findIndex((line) => /RECEBEMOS\s+DE/i.test(line)),
+  );
+  return { name, lineIndex };
+}
+
+/**
  * Nome de parte (emitente/destinatário) com grau de confiança. "Aprovado" quando
  * há rótulo de seção ou CNPJ próprio da parte, ou um nome de razão social com
  * sufixo corporativo/funcional (LTDA/COMPANY/MUNICÍPIO/PREFEITURA…) no bloco
@@ -2261,6 +2299,49 @@ export function parseDanfeText(text: string | null | undefined): DanfeParseResul
 
   const accessKey = extractAccessKey44(clean);
   const keyParts = parseAccessKey44(accessKey);
+
+  // O bloco da chave de acesso já contém o CNPJ/CPF do emitente (posições 7–20).
+  // Só o usamos como fallback quando a chave completa passa no DV e os 14
+  // dígitos também passam no DV do CNPJ. Um CNPJ lido explicitamente que
+  // divergir da chave não é sobrescrito: permanece visível para conferência.
+  let emitterCnpjDerivedFromAccessKey = false;
+  if (keyParts && isValidCnpj(keyParts.emitterCnpjDigits)) {
+    if (!sections.emitente.cnpj) {
+      sections.emitente.cnpj = formatCnpjLocal(keyParts.emitterCnpjDigits);
+      emitterCnpjDerivedFromAccessKey = true;
+    }
+  }
+
+  // Fallback do nome pelo canhoto "RECEBEMOS DE ... OS PRODUTOS ...", que
+  // fica no cabeçalho antes do bloco destinatário/remetente. Não confunde o
+  // transportador, pois a extração é limitada ao cabeçalho e à frase padrão.
+  let emitterNameFromReceiptStub = false;
+  const emitterCnpjMatchesKey = Boolean(
+    keyParts &&
+    isValidCnpj(keyParts.emitterCnpjDigits) &&
+    sections.emitente.cnpj &&
+    digitsFromOcr(sections.emitente.cnpj) === keyParts.emitterCnpjDigits
+  );
+  if (!sections.emitente.name && emitterCnpjMatchesKey) {
+    const receiptName = receiptStubEmitterName(lines);
+    if (receiptName) {
+      const evaluation = evaluatePartyName(
+        receiptName.name,
+        "emitente",
+        receiptName.lineIndex,
+        lines,
+        true,
+      );
+      if (evaluation.approved) {
+        sections.emitente.name = receiptName.name;
+        sections.emitente._pendingNameReason = undefined;
+        emitterNameFromReceiptStub = true;
+      } else {
+        sections.emitente._pendingNameReason = evaluation.reason;
+      }
+    }
+  }
+
   const items = extractItems(lines);
   const totalResult = extractTotalValue(lines, items);
 
@@ -2463,15 +2544,24 @@ type EmissionResult = { value?: string; note?: string };
   const issuer = sections.expedidor;
 
   if (emitter.cnpj && keyParts && digitsFromOcr(emitter.cnpj) === keyParts.emitterCnpjDigits) {
-    notes.emitterCnpj = "CNPJ do emitente confere com o emitente da chave de acesso.";
+    notes.emitterCnpj = emitterCnpjDerivedFromAccessKey
+      ? "CNPJ do emitente extraído da posição própria da chave de acesso válida (44 dígitos) e validado pelo dígito verificador do CNPJ."
+      : "CNPJ do emitente confere com o emitente da chave de acesso.";
     confidence.emitterCnpj = 95;
   } else if (emitter.cnpj) {
     confidence.emitterCnpj = 80;
+    if (keyParts) {
+      notes.emitterCnpj = "CNPJ lido no texto diverge do CNPJ codificado na chave de acesso — confira o documento.";
+    }
   }
   // A exclusão por CNPJ não atribuído já registrou confiança menor (60) —
   // a leitura direta por rótulo de seção é que vale 85/80.
   if (receiver.cnpj && confidence.receiverCnpj === undefined) confidence.receiverCnpj = 85;
-  if (emitter.name) confidence.emitterName = 80;
+  if (emitter.name && confidence.emitterName === undefined) confidence.emitterName = 80;
+  if (emitterNameFromReceiptStub) {
+    notes.emitterName = "Razão social extraída do canhoto da DANFE (\"RECEBEMOS DE … OS PRODUTOS CONSTANTES DA NOTA FISCAL\") e vinculada ao CNPJ do emitente na chave válida — confira visualmente.";
+    confidence.emitterName = 85;
+  }
   if (receiver.name) confidence.receiverName = 80;
   // Quando o nome foi recusado (ruído de OCR — título da DANFE, legenda,
   // bairro sem sufixo) e só o CNPJ foi identificado, o nome fica pendente.
