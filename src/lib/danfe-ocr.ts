@@ -156,7 +156,7 @@ function itemIsCoherent(item: DanfeItem): boolean {
   if (!(item.quantity > 0)) return false;
   if (!(item.unitValue >= 0) || !(item.totalValue > 0)) return false;
   if (!/[A-Za-zÀ-ÿ]/.test(item.description) || item.description.trim().length < 5) return false;
-  if (!/^\d{3,7}$/.test(item.code)) return false;
+  if (!/^(?=.{3,20}$)(?=.*\d)[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(item.code)) return false;
   const expected = item.quantity * item.unitValue;
   const tolerance = Math.max(ITEM_TOTAL_TOLERANCE, expected * 0.01);
   return Math.abs(expected - item.totalValue) <= tolerance;
