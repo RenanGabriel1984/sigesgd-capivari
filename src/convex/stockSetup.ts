@@ -494,12 +494,8 @@ export const quickExit = mutation({
 
     // Validar e preservar o destino organizacional estruturado da retirada.
     // Os campos são opcionais para manter compatibilidade com integrações antigas.
-    let destinationSecretaria: any = null;
-    let destinationDepartamento: any = null;
-    let destinationUnidade: any = null;
-
     if (args.secretariaId) {
-      destinationSecretaria = await ctx.db.get(args.secretariaId);
+      const destinationSecretaria = await ctx.db.get(args.secretariaId);
       if (!destinationSecretaria || destinationSecretaria.active === false || destinationSecretaria.type !== "secretaria") {
         throw new Error("A Secretaria selecionada não existe, está inativa ou não é uma Secretaria.");
       }
@@ -508,7 +504,7 @@ export const quickExit = mutation({
       throw new Error("Selecione a Secretaria antes de informar Departamento ou Unidade.");
     }
     if (args.departamentoId) {
-      destinationDepartamento = await ctx.db.get(args.departamentoId);
+      const destinationDepartamento = await ctx.db.get(args.departamentoId);
       if (
         !destinationDepartamento ||
         destinationDepartamento.active === false ||
@@ -519,7 +515,7 @@ export const quickExit = mutation({
       }
     }
     if (args.unidadeId) {
-      destinationUnidade = await ctx.db.get(args.unidadeId);
+      const destinationUnidade = await ctx.db.get(args.unidadeId);
       const expectedParentId = args.departamentoId ?? args.secretariaId;
       if (
         !destinationUnidade ||
