@@ -584,6 +584,8 @@ export const quickExit = mutation({
       secretariaId: args.secretariaId,
       departamentoId: args.departamentoId,
       unidadeId: args.unidadeId,
+      reason: args.reason?.trim() || undefined,
+      osNumber: args.osNumber?.trim() || undefined,
       lotId: consumedLotId ?? undefined,
       locationId: sourceLocationId,
       observation: [
