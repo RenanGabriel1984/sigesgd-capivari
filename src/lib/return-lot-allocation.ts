@@ -18,8 +18,11 @@ const keyOf = (value: { lotId: string; sourceLocationId?: string }) =>
 
 /**
  * Valida a devolução contra a alocação original da saída.
- * O operador informa explicitamente de quais lotes/localizações vieram as
- * unidades devolvidas; não há rateio automático entre lotes.
+ *
+ * Quando a saída tem uma única origem (um lote em um armário), a alocação é
+ * determinística e pode ser resolvida no servidor sem depender da versão da
+ * tela cliente. Quando há mais de uma origem, o operador informa explicitamente
+ * de quais lotes/localizações vieram as unidades; nunca há rateio automático.
  */
 export function planLotReturnAllocations(input: {
   requestedQuantity: number;
@@ -55,14 +58,26 @@ export function planLotReturnAllocations(input: {
     returnedByKey.set(key, (returnedByKey.get(key) ?? 0) + returned.quantity);
   }
 
-  if (input.requestedAllocations.length === 0) {
+  // Uma única parcela de origem é inequívoca: vincula a devolução ao
+  // mesmo lote e armário da saída, mesmo quando um cliente antigo não envia
+  // lotAllocations. Para múltiplas parcelas, a escolha continua explícita.
+  const requestedAllocations =
+    input.requestedAllocations.length === 0 && input.sourceAllocations.length === 1
+      ? [{
+          lotId: input.sourceAllocations[0].lotId,
+          sourceLocationId: input.sourceAllocations[0].sourceLocationId,
+          quantity: input.requestedQuantity,
+        }]
+      : input.requestedAllocations;
+
+  if (requestedAllocations.length === 0) {
     throw new Error("Informe a quantidade devolvida de cada lote de origem.");
   }
 
   const seen = new Set<string>();
   let total = 0;
   const planned: PlannedLotReturn[] = [];
-  for (const requested of input.requestedAllocations) {
+  for (const requested of requestedAllocations) {
     if (!requested.lotId || !Number.isFinite(requested.quantity) || requested.quantity <= 0) {
       throw new Error("A quantidade informada para um lote é inválida.");
     }
