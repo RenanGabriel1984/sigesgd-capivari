@@ -440,6 +440,11 @@ const schema = defineSchema(
       previousReserved: v.number(),
       newReserved: v.number(),
       userId: v.id("users"),
+      // Identificação de quem responde pelo material e de quem faz a retirada física.
+      // Campos opcionais para preservar integralmente os movimentos antigos.
+      responsibleUserId: v.optional(v.id("users")),
+      responsibleName: v.optional(v.string()),
+      collectedByName: v.optional(v.string()),
       supplierId: v.optional(v.id("suppliers")),
       requestId: v.optional(v.id("requests")),
       // Destino organizacional direto para saídas rápidas sem solicitação formal.
