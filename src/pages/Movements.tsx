@@ -46,7 +46,7 @@ export default function Movements() {
 
         {/* Desktop Table */}
         <Card className="border-border/50 hidden sm:block"><CardContent className="p-0"><div className="overflow-x-auto"><Table>
-          <TableHeader><TableRow><TableHead>Data/Hora</TableHead><TableHead>Produto</TableHead><TableHead>Tipo</TableHead><TableHead>Área / Armário</TableHead><TableHead className="text-center">Qtd</TableHead><TableHead className="text-center">Est. Anterior</TableHead><TableHead className="text-center">Est. Novo</TableHead><TableHead>Usuário</TableHead><TableHead>Observação</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Data/Hora</TableHead><TableHead>Produto</TableHead><TableHead>Tipo</TableHead><TableHead>Área / Armário</TableHead><TableHead className="text-center">Qtd</TableHead><TableHead className="text-center">Est. Anterior</TableHead><TableHead className="text-center">Est. Novo</TableHead><TableHead>Registrado por</TableHead><TableHead>Responsável / Retirada / Observação</TableHead></TableRow></TableHeader>
           <TableBody>
             {movements.map((m) => (<TableRow key={m._id} className={m.canceled ? "opacity-50" : ""}>
               <TableCell className="text-xs whitespace-nowrap">{new Date(m.timestamp).toLocaleString("pt-BR")}</TableCell>
@@ -63,13 +63,21 @@ export default function Movements() {
               <TableCell className="text-center font-mono text-xs">{m.newPhysical}</TableCell>
               <TableCell className="text-sm">{m.user?.name ?? "—"}</TableCell>
               <TableCell>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground max-w-[170px] truncate">{m.observation ?? "—"}</span>
-                  {m.type === "exit" && !m.canceled && (
-                    <Button size="sm" variant="outline" className="h-6 px-2 text-[10px] gap-1 shrink-0" onClick={() => goReturn(m._id as string)}>
-                      <RotateCcw className="h-3 w-3" /> Devolver
-                    </Button>
+                <div className="space-y-1 min-w-[210px]">
+                  {m.type === "exit" && m.responsibleName && (
+                    <p className="text-xs"><span className="font-medium">Responsável:</span> {m.responsibleName}</p>
                   )}
+                  {m.type === "exit" && m.collectedByName && (
+                    <p className="text-xs"><span className="font-medium">Retirado por:</span> {m.collectedByName}</p>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground max-w-[220px] truncate">{m.observation ?? "—"}</span>
+                    {m.type === "exit" && !m.canceled && (
+                      <Button size="sm" variant="outline" className="h-6 px-2 text-[10px] gap-1 shrink-0" onClick={() => goReturn(m._id as string)}>
+                        <RotateCcw className="h-3 w-3" /> Devolver
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </TableCell>
             </TableRow>))}
@@ -108,9 +116,15 @@ export default function Movements() {
                     <p className="text-muted-foreground">Depois</p>
                   </div>
                 </div>
+                {m.type === "exit" && (m.responsibleName || m.collectedByName) && (
+                  <div className="mt-2 rounded-md bg-muted/40 px-2 py-1.5 text-xs space-y-1">
+                    {m.responsibleName && <p><span className="font-medium">Responsável:</span> {m.responsibleName}</p>}
+                    {m.collectedByName && <p><span className="font-medium">Retirado por:</span> {m.collectedByName}</p>}
+                  </div>
+                )}
                 <div className="flex items-center justify-between mt-2 gap-2">
                   <p className="text-[10px] text-muted-foreground">
-                    {new Date(m.timestamp).toLocaleString("pt-BR")} • {m.user?.name ?? "—"}
+                    {new Date(m.timestamp).toLocaleString("pt-BR")} • Registrado por: {m.user?.name ?? "—"}
                   </p>
                   {m.type === "exit" && !m.canceled && (
                     <Button size="sm" variant="outline" className="h-6 px-2 text-[10px] gap-1 shrink-0" onClick={() => goReturn(m._id as string)}>
