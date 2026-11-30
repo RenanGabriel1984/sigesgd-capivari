@@ -34,6 +34,12 @@ export interface NfeItem {
   totalValue?: number;
   /** EAN/GTIN (cEAN) — pode ser "SEM GTIN" */
   ean?: string;
+  /** Linha original do OCR quando o item depende de conferência (DANFE). */
+  rawLine?: string;
+  /** true quando a leitura/reconstrução do OCR não confirmou todos os campos. */
+  needsReview?: boolean;
+  /** Motivos objetivos da pendência, exibidos na conferência. */
+  reviewNotes?: string[];
 }
 
 export interface NfeData {

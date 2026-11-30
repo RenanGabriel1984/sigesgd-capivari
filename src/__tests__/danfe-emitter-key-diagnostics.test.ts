@@ -151,12 +151,16 @@ describe("DANFE — diagnóstico das regiões OCR", () => {
     ].join("\n");
 
     const parsed = parseDanfeText(document);
-    // Três linhas têm aritmética coerente, mas os códigos OCR contêm letras
-    // ambíguas. Elas ficam como candidatas para conferência, não aprovadas.
-    expect(parsed.items).toHaveLength(3);
-    expect(parsed.items.map((item) => item.totalValue).sort((a, b) => a - b)).toEqual([16.26, 60.12, 283.08]);
+    // As QUATRO linhas reais são reconhecidas. O primeiro item (código "765",
+    // sem número de item) passa a ser lido com a unidade/quantidade/valores
+    // impressos e continua candidato para conferência.
+    expect(parsed.items).toHaveLength(4);
+    expect(parsed.items.map((item) => item.totalValue).sort((a, b) => a - b)).toEqual([
+      16.26, 60.12, 283.08, 1613,
+    ]);
+    expect(parsed.items.reduce((sum, item) => sum + item.totalValue, 0)).toBeCloseTo(1972.46, 2);
     expect(parsed.totalValue).toBeCloseTo(1972.46, 2);
-    expect(danfeFieldSummary(parsed).missing).toContain("Itens da NF-e");
+    expect(danfeFieldSummary(parsed).missing).not.toContain("Itens da NF-e");
   });
 
   it("o OCR regional preserva posição mesmo quando uma região retorna texto vazio", () => {

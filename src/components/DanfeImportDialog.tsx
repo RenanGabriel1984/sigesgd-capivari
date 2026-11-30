@@ -49,7 +49,7 @@ import {
   danfeFieldSummary,
   danfeFieldWarnings,
   hasUsableTextLayer,
-  mergeDanfeTexts,
+  mergeDanfeSources,
   parseDanfeText,
   validateAccessKey44,
 } from "@/lib/danfe-ocr";
@@ -618,8 +618,18 @@ export async function readDanfeFile(
       }
     }
 
-    mergedOcr = mergeDanfeTexts(hasLayer && !layerMissingCore ? rawText : pageOcrText, regionTexts);
-    parsedOcr = parseDanfeText(mergedOcr);
+    // A combinação preserva a FONTE de cada linha: a deduplicação de itens
+    // entre página e regiões (códigos com caracteres trocados pelo OCR) só
+    // pode descartar o que veio de outra fonte — nunca dois itens legítimos da
+    // mesma leitura.
+    const sourcedOcr = mergeDanfeSources(
+      hasLayer && !layerMissingCore ? rawText : pageOcrText,
+      regionTexts,
+    );
+    mergedOcr = sourcedOcr.merged;
+    parsedOcr = parseDanfeText(mergedOcr, {
+      lineSources: sourcedOcr.lines.map((line) => line.source),
+    });
     comparisonBetter = isDanfeParseBetter(parsedOcr, parsedLayer);
     final = comparisonBetter ? parsedOcr : parsedLayer;
     escolhido = final === parsedOcr ? "ocr" : "camada";
