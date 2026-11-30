@@ -10,6 +10,24 @@ const sourceAllocations = [
 ];
 
 describe("devolução: alocação limitada à saída original", () => {
+  it("vincula automaticamente ao único lote e armário quando a tela não envia alocação", () => {
+    expect(planLotReturnAllocations({
+      requestedQuantity: 2,
+      sourceAllocations: [{ lotId: "lot-original", sourceLocationId: "cabinet-01", quantity: 3 }],
+      previouslyReturned: [{ lotId: "lot-original", sourceLocationId: "cabinet-01", quantity: 1 }],
+      requestedAllocations: [],
+    })).toEqual([
+      { lotId: "lot-original", sourceLocationId: "cabinet-01", quantity: 2 },
+    ]);
+  });
+  it("não escolhe automaticamente entre múltiplos lotes/armários", () => {
+    expect(() => planLotReturnAllocations({
+      requestedQuantity: 1,
+      sourceAllocations,
+      previouslyReturned: [],
+      requestedAllocations: [],
+    })).toThrow(/Informe a quantidade devolvida de cada lote/i);
+  });
   it("distribui a devolução entre lotes e armários exatos da saída", () => {
     expect(planLotReturnAllocations({
       requestedQuantity: 3, sourceAllocations,
