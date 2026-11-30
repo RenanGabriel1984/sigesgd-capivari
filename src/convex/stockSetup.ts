@@ -472,7 +472,10 @@ export const quickExit = mutation({
     departamentoId: v.optional(v.id("organizations")),
     unidadeId: v.optional(v.id("organizations")),
     destination: v.string(),
-    receiverName: v.string(),
+    receiverName: v.string(), // Alias legado; permanece para compatibilidade de versões anteriores.
+    responsibleUserId: v.optional(v.id("users")),
+    responsibleName: v.optional(v.string()),
+    collectedByName: v.optional(v.string()),
     reason: v.optional(v.string()),
     osNumber: v.optional(v.string()),
     observation: v.optional(v.string()),
@@ -524,6 +527,25 @@ export const quickExit = mutation({
         destinationUnidade.parentId !== expectedParentId
       ) {
         throw new Error("A Unidade selecionada não pertence à hierarquia informada ou está inativa.");
+      }
+    }
+
+    const responsibleName = (args.responsibleName ?? args.receiverName).trim();
+    const collectedByName = args.collectedByName?.trim();
+    if (!responsibleName) {
+      throw new Error("Informe quem ficará responsável pelo material.");
+    }
+    // Novas telas devem informar os dois papéis; chamadas antigas continuam aceitas.
+    if (args.responsibleName !== undefined && !collectedByName) {
+      throw new Error("Informe quem está retirando fisicamente o material.");
+    }
+    if (args.responsibleUserId) {
+      const responsibleUser = await ctx.db.get(args.responsibleUserId);
+      if (!responsibleUser || responsibleUser.active === false) {
+        throw new Error("O servidor responsável selecionado não existe ou está inativo.");
+      }
+      if (responsibleUser.name !== responsibleName) {
+        throw new Error("O nome do responsável não corresponde ao usuário selecionado. Se necessário, informe outro servidor sem selecionar um usuário.");
       }
     }
 
@@ -579,6 +601,9 @@ export const quickExit = mutation({
       previousReserved,
       newReserved: previousReserved,
       userId,
+      responsibleUserId: args.responsibleUserId,
+      responsibleName,
+      collectedByName,
       exitNumber,
       areaId: lotConsumption.areaId ?? args.areaId,
       secretariaId: args.secretariaId,
@@ -589,7 +614,8 @@ export const quickExit = mutation({
       lotId: consumedLotId ?? undefined,
       locationId: sourceLocationId,
       observation: [
-        `Saída rápida — ${args.receiverName}`,
+        `Responsável pelo material: ${responsibleName}`,
+        collectedByName ? `Retirado fisicamente por: ${collectedByName}` : "",
         args.reason ? `Motivo: ${args.reason}` : "",
         args.osNumber ? `O.S.: ${args.osNumber}` : "",
         args.observation ?? "",
@@ -613,7 +639,7 @@ export const quickExit = mutation({
       action: "move_stock",
       entity: "stock",
       entityId: args.productId,
-      details: `Saída rápida: ${args.quantity}x ${product.name} → ${args.destination} (${args.receiverName})`,
+      details: `Saída rápida: ${args.quantity}x ${product.name} → ${args.destination}; responsável: ${responsibleName}; retirado por: ${collectedByName ?? "não informado"}`,
       timestamp: now,
     });
 
