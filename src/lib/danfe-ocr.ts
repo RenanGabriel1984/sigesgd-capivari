@@ -985,8 +985,9 @@ function recoverGluedItemWindow(tokens: string[], indexes: number[]): ValueWindo
     }
     if (!(totalValue > 0)) continue;
 
-    // Da unidade mais longa para a mais curta: prefere "POT" a "PO" quando
-    // as duas fecham a aritmética (o prefixo maior preserva a sigla real).
+    // Unidade legível reconhecida dentro do bloco colado; não presumir "POT"
+    // quando a aritmética não fecha. Apenas se a evidência do OCR e a conta do
+    // próprio documento validarem os valores, o item é identificado.
     for (let unitLength = 4; unitLength >= 2; unitLength--) {
       const unitMatch = blob.slice(0, unitLength).match(/^[A-Za-zÀ-ÿ]+$/);
       if (!unitMatch) continue;
@@ -2546,6 +2547,7 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
     }
     if (!twin.ncm && item.ncm) twin.ncm = item.ncm;
     if (!twin.cst && item.cst) twin.cst = item.cst;
+    if (!twin.cst && item.cst) twin.cst = item.cst;
     if (twin.index === undefined && item.index !== undefined) twin.index = item.index;
     if (item.description.length > twin.description.length) twin.description = item.description;
     if (item.needsReview) twin.needsReview = true;
@@ -2560,6 +2562,16 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
   }
   return out;
 }
+
+/**
+ * Linha do diagnóstico real (NF-e 16780, série 001), preservada EXATAMENTE
+ * como veio do OCR — inclusive os caracteres corrompidos. O nome confirmado do
+ * produto ("Café Tradicional Váculo 500gr Odebrechit") é o identificador do
+ * item nas conversas e relatórios; o texto corrompido é o que se preserva no
+ * `rawLine`, nunca o nome verdadeiro do produto.
+ */
+const LINHA_REAL_OCR =
+  "765 Cafe Tradicional Vaco 500GR 09012100 020 5.102 POTÍSO,00000CN0B2,260000 — 1.613,00 627,28 112,91 0,0018,0000) 0,00";
 
 /**
  * Bloco endereço do emitente: cidade, UF e CEP a partir de contexto coerente

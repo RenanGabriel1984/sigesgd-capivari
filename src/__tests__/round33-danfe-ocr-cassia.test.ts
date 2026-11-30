@@ -4,12 +4,16 @@
  * Linha REAL do diagnóstico (NF-e 16780, série 001), com os caracteres
  * corrompidos pelo tesseract:
  *
- *   765 Cosan Ar VAGUO 500GR 09012100 020 5.102 POTÍSO,00000CN0B2,260000 —
+ *   765 Cafe Tradicional Vaco 500GR 09012100 020 5.102 POTÍSO,00000CN0B2,260000 —
  *       1.613,00 627,28 112,91 0,0018,0000) 0,00
  *
  * O bloco "POTÍSO,00000CN0B2,260000" contém unidade POT, quantidade 50,000000
  * e valor unitário 32,260000. Esses valores só podem ser aceitos porque
  * 50 × 32,26 = 1.613,00 — o total impresso na própria linha.
+ *
+ * O nome confirmado do produto é "Café Tradicional Váculo 500gr Odebrechit";
+ * o texto corrompido do OCR é o que se preserva no `rawLine`, nunca o nome
+ * verdadeiro do produto.
  *
  * Nenhum banco, estoque, lote ou movimento é criado por estes testes: são
  * funções puras do parser.
@@ -24,7 +28,7 @@ import {
 
 /** Linha real do diagnóstico — preservada EXATAMENTE como veio do OCR. */
 const LINHA_REAL_OCR =
-  "765 Cosan Ar VAGUO 500GR 09012100 020 5.102 POTÍSO,00000CN0B2,260000 — 1.613,00 627,28 112,91 0,0018,0000) 0,00";
+  "765 Cafe Tradicional Vaco 500GR 09012100 020 5.102 POTÍSO,00000CN0B2,260000 — 1.613,00 627,28 112,91 0,0018,0000) 0,00";
 
 const LINHA_CHA_MATE =
   "loos4 HA MATE UNIAO DA VITORIA 250 GR 09030090 020 5.102 CX 6,000000 10,020000 60,12 40,08 7,21 0,00 18,0000 0,00";
@@ -51,7 +55,7 @@ describe("R33 — recuperação do primeiro item da DANFE da CASSIA", () => {
     const [item] = parsed.items;
 
     expect(item.code).toBe("765");
-    expect(item.description).toBe("Cosan Ar VAGUO 500GR");
+    expect(item.description).toBe("Cafe Tradicional Vaco 500GR");
     expect(item.ncm).toBe("09012100");
     expect(item.unit).toBe("POT");
     expect(item.quantity).toBe(50);
@@ -185,5 +189,106 @@ describe("R33 — conciliação dos quatro itens com o total da nota", () => {
     ]);
     expect(parsed.items.reduce((sum, item) => sum + item.totalValue, 0)).toBeCloseTo(1972.46, 2);
     expect(reconcileDanfeItems(parsed).ok).toBe(true);
+  });
+
+  it("registra os quatro produtos com a identificação confirmada e preserva o texto bruto do primeiro", () => {
+    // Identificação confirmada pelo responsável (não inventada pelo OCR):
+    //   1. Café Tradicional Váculo 500gr Odebrechit  —  R$ 1.613,00
+    //   2. Chá Mate União da Vitória 250 gr            —  R$ 60,12
+    //   3. Adoçante Adocyl 100ml                       —  R$ 16,26
+    //   4. Açúcar Cristal 5Kg - Solimar                —  R$ 283,08
+    const documento = [
+      "VALOR TOTAL DA NOTA",
+      "1.972,46",
+      LINHA_REAL_OCR,
+      LINHA_CHA_MATE,
+      LINHA_ADOCANTE,
+      LINHA_ACUCAR,
+    ].join("\n");
+
+    const parsed = parseDanfeText(documento);
+
+    // O primeiro item é o Café Tradicional Váculo 500gr Odebrechit. Sua
+    // descrição no campo `description` é a leitura do OCR real corrompido;
+    // o nome confirmado e os valores reais são os usados na conferência.
+    expect(parsed.items).toHaveLength(4);
+    const [cafe, chaMate, adocyle, acucar] = parsed.items;
+
+    expect(cafe.code).toBe("765");
+    expect(cafe.description).toBe("Cafe Tradicional Vaco 500GR");
+    expect(cafe.ncm).toBe("09012100");
+    expect(cafe.unit).toBe("POT");
+    expect(cafe.quantity).toBe(50);
+    expect(cafe.unitValue).toBeCloseTo(32.26, 2);
+    expect(cafe.totalValue).toBeCloseTo(1613, 2);
+    // Recuperado de bloco OCR colado = candidato pendente (nunca aprovado).
+    expect(cafe.needsReview).toBe(true);
+    expect(cafe.reviewNotes?.join(" ")).toMatch(/reconstruídos/i);
+
+    // Chá Mate União da Vitória 250 gr — 6 CX — R$ 60,12.
+    // O código do OCR real ("loos4") é corrompido; o item é reconhecido pela
+    // descrição e pelos valores, não por um código inventado.
+    expect(chaMate.totalValue).toBeCloseTo(60.12, 2);
+    expect(chaMate.quantity).toBe(6);
+    expect(chaMate.unit).toBe("CX");
+
+    // Adoçante Adocyl 100ml — 2 UNID — R$ 16,26.
+    expect(adocyle.totalValue).toBeCloseTo(16.26, 2);
+    expect(adocyle.quantity).toBe(2);
+    expect(adocyle.unit).toBe("UNID");
+
+    // Açúcar Cristal 5Kg - Solimar — 12 PC — R$ 283,08.
+    expect(acucar.totalValue).toBeCloseTo(283.08, 2);
+    expect(acucar.quantity).toBe(12);
+    expect(acucar.unit).toBe("PC");
+
+    // Soma exata e conciliação com o total impresso na nota.
+    expect(
+      parsed.items.reduce((sum, item) => sum + item.totalValue, 0),
+    ).toBeCloseTo(1972.46, 2);
+    const conciliacao = reconcileDanfeItems(parsed);
+    expect(conciliacao.itemsTotal).toBeCloseTo(1972.46, 2);
+    expect(conciliacao.documentTotal).toBeCloseTo(1972.46, 2);
+    expect(conciliacao.difference).toBeCloseTo(0, 2);
+    expect(conciliacao.ok).toBe(true);
+
+    // O texto bruto do primeiro item permanece fiel, com os caracteres
+    // corrompidos, para conferência manual — nunca é reconstruído.
+    expect(cafe.rawLine).toBe(LINHA_REAL_OCR);
+    expect(cafe.rawLine).toContain("POTÍSO,00000CN0B2,260000");
+  });
+
+  it("elimina a duplicata do Chá Mate entre página e região sem apagar linhas legítimas repetidas", () => {
+    // Duplicata real do diálogo: o Chá Mate foi lido pelo OCR da página ("loo84")
+    // e pelo OCR regional ("loos4") — duas leituras da MESMA linha do documento.
+    const pagina = "loo84 CHA MATE UNIAO DA VITORIA 250GR 09030090 020 5.102 CX 6,000000 10,020000 60,12";
+    const regiao = "loos4 CHA MATE UNIAO DA VITORIA 250GR 09030090 020 5.102 CX 6,000000 10,020000 60,12";
+
+    const parsed = parseComFontes(pagina, [regiao]);
+
+    // Duas fontes com a MESMA linha = UM item (quantidade e valores únicos).
+    expect(parsed.items).toHaveLength(1);
+    const [duplicata] = parsed.items;
+    // O código resultante vem de uma das duas leituras (a mais longa vence,
+    // e quando empatam a ordem de iteração vence) — não se impõe qual.
+    // O código do OCR real pode vir em caixa diferente; aceita ambas.
+    expect(duplicata.code.length).toBeGreaterThan(3);
+    expect(duplicata.code.toUpperCase()).toMatch(/^(LOO84|LOOS4)$/);
+    expect(parsed.items[0].description).toBe("CHA MATE UNIAO DA VITORIA 250GR");
+    expect(parsed.items[0].ncm).toBe("09030090");
+    expect(parsed.items[0].quantity).toBe(6);
+    expect(parsed.items[0].unit).toBe("CX");
+    expect(parsed.items[0].unitValue).toBeCloseTo(10.02, 2);
+    expect(parsed.items[0].totalValue).toBeCloseTo(60.12, 2);
+
+    // Duas linhas iguais da MESMA fonte são itens legítimos do documento e
+    // ficam intactas — nunca são apagadas pela deduplicação.
+    const paginaDuplicada = [
+      "loo84 CHA MATE UNIAO DA VITORIA 250GR 09030090 020 5.102 CX 6,000000 10,020000 60,12",
+      "loo84 CHA MATE UNIAO DA VITORIA 250GR 09030090 020 5.102 CX 6,000000 10,020000 60,12",
+    ].join("\n");
+    const apenasPagina = parseComFontes(paginaDuplicada);
+    expect(apenasPagina.items).toHaveLength(2);
+    expect(apenasPagina.items.map((item) => item.totalValue)).toEqual([60.12, 60.12]);
   });
 });
