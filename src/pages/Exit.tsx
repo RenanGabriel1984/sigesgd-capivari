@@ -417,7 +417,7 @@ export default function Exit() {
                         onValueChange={(value) => {
                           const selected = activeUsers.find((u: any) => u._id === value);
                           setResponsibleUserId(value);
-                          if (selected) setResponsibleName(selected.name);
+                          if (selected) setResponsibleName(selected.name ?? "");
                         }}
                       >
                         <SelectTrigger className="w-full">
