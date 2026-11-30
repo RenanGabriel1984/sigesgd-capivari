@@ -468,6 +468,9 @@ export const quickExit = mutation({
     locationId: v.optional(v.id("storageLocations")),
     areaId: v.optional(v.id("stockAreas")),
     areaIsUnclassified: v.optional(v.boolean()),
+    secretariaId: v.optional(v.id("organizations")),
+    departamentoId: v.optional(v.id("organizations")),
+    unidadeId: v.optional(v.id("organizations")),
     destination: v.string(),
     receiverName: v.string(),
     reason: v.optional(v.string()),
@@ -488,6 +491,45 @@ export const quickExit = mutation({
     const product = await ctx.db.get(args.productId);
     if (!product) throw new Error("Produto não encontrado");
     if (!product.active) throw new Error("Produto está inativo");
+
+    // Validar e preservar o destino organizacional estruturado da retirada.
+    // Os campos são opcionais para manter compatibilidade com integrações antigas.
+    let destinationSecretaria: any = null;
+    let destinationDepartamento: any = null;
+    let destinationUnidade: any = null;
+
+    if (args.secretariaId) {
+      destinationSecretaria = await ctx.db.get(args.secretariaId);
+      if (!destinationSecretaria || destinationSecretaria.active === false || destinationSecretaria.type !== "secretaria") {
+        throw new Error("A Secretaria selecionada não existe, está inativa ou não é uma Secretaria.");
+      }
+    }
+    if ((args.departamentoId || args.unidadeId) && !args.secretariaId) {
+      throw new Error("Selecione a Secretaria antes de informar Departamento ou Unidade.");
+    }
+    if (args.departamentoId) {
+      destinationDepartamento = await ctx.db.get(args.departamentoId);
+      if (
+        !destinationDepartamento ||
+        destinationDepartamento.active === false ||
+        destinationDepartamento.type !== "departamento" ||
+        destinationDepartamento.parentId !== args.secretariaId
+      ) {
+        throw new Error("O Departamento selecionado não pertence à Secretaria informada ou está inativo.");
+      }
+    }
+    if (args.unidadeId) {
+      destinationUnidade = await ctx.db.get(args.unidadeId);
+      const expectedParentId = args.departamentoId ?? args.secretariaId;
+      if (
+        !destinationUnidade ||
+        destinationUnidade.active === false ||
+        destinationUnidade.type !== "unidade" ||
+        destinationUnidade.parentId !== expectedParentId
+      ) {
+        throw new Error("A Unidade selecionada não pertence à hierarquia informada ou está inativa.");
+      }
+    }
 
     // ── Check stock: nunca selecionar arbitrariamente entre duplicidades ──
     const stockRows = await ctx.db
@@ -543,6 +585,9 @@ export const quickExit = mutation({
       userId,
       exitNumber,
       areaId: lotConsumption.areaId ?? args.areaId,
+      secretariaId: args.secretariaId,
+      departamentoId: args.departamentoId,
+      unidadeId: args.unidadeId,
       lotId: consumedLotId ?? undefined,
       locationId: sourceLocationId,
       observation: [
