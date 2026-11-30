@@ -154,6 +154,8 @@ const STOCK_MANAGER_ACCESS: readonly AppPermission[] = [
   // Solicitação mensal de suprimentos
   "supply_requests.view",
   "supply_requests.manage",
+  // Estrutura organizacional consultada pelo formulário de saída rápida.
+  "organizations.view",
   // Movimentações
   "entries.view",
   "entries.create",
