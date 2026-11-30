@@ -351,7 +351,7 @@ export const consumptionByOrganization = query({
         productName: product?.name ?? "Produto não identificado",
         categoryName: product ? categoryNameById.get(String(product.categoryId)) : undefined,
         unitOfMeasure: product?.unitOfMeasure ?? null,
-        reason: request?.reason?.trim() || movement.observation || null,
+        reason: request?.reason?.trim() || movement.reason?.trim() || movement.observation || null,
         secretariaId: attribution.secretariaId,
         departamentoId: attribution.departamentoId,
         unidadeId: attribution.unidadeId,
