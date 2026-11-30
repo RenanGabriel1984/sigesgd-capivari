@@ -40,6 +40,9 @@ describe("integração do livro-razão em entradas e saídas", () => {
     expect(part).toContain('secretariaId: v.optional(v.id("organizations"))');
     expect(part).toContain("secretariaId: args.secretariaId");
     expect(part).toContain("Departamento selecionado não pertence");
+    expect(part).toContain("reason: args.reason?.trim() || undefined");
+    expect(part).toContain("osNumber: args.osNumber?.trim() || undefined");
+    expect(part).toContain("secretariaId: args.secretariaId");
   });
   it("saída alternativa também é ledger-backed", () => {
     const movements = source("convex/stockMovements.ts");
@@ -151,6 +154,8 @@ describe("integração do livro-razão em devoluções e transferências", () =>
     expect(movementSchema).toContain('secretariaId: v.optional(v.id("organizations"))');
     expect(movementSchema).toContain('departamentoId: v.optional(v.id("organizations"))');
     expect(movementSchema).toContain('unidadeId: v.optional(v.id("organizations"))');
+    expect(movementSchema).toContain('reason: v.optional(v.string())');
+    expect(movementSchema).toContain('osNumber: v.optional(v.string())');
     expect(transferSchema).toContain('movementId: v.optional(v.id("stockMovements"))');
     expect(returnSchema).toContain('areaId: v.optional(v.id("stockAreas"))');
   });
