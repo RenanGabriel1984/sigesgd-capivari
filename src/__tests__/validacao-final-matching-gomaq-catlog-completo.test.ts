@@ -6,7 +6,7 @@ function productsFromJsonl() {
     require("path").resolve("backups/carga-inicial/products/documents.jsonl"),
     "utf8",
   ).split("\n").filter(Boolean);
-  return lines.map((line) => {
+  return lines.map((line: string) => {
     const p = JSON.parse(line);
     return {
       _id: p._id,
@@ -32,7 +32,7 @@ const ITENS_372043 = [
   { lineNumber: 8, code: "4000003491", description: "CART. TONER PRETO P/MFC-L6902DW 20K (TN-34925BR)", unit: "UN", quantity: 40, ncm: "84439959" },
 ];
 
-function gomaqItem(overrides) {
+function gomaqItem(overrides: any) {
   return { lineNumber: 1, code: "0110000735", description: "CART. TONER PRETO 28K CX-735 (81C8XK0)", unit: "UN", quantity: 1, ncm: "84439959", ...overrides };
 }
 
@@ -41,20 +41,20 @@ describe("VALIDAÇÃO FINAL — matching Gomaq 372043 × catálogo completo (53 
 
   it("catálogo completo tem 53 produtos, 0 com EAN, 0 com internalCode, 0 com model", () => {
     expect(CATALOGO_COMPLETO).toHaveLength(53);
-    expect(CATALOGO_COMPLETO.filter((p) => p.ean)).toHaveLength(0);
-    expect(CATALOGO_COMPLETO.filter((p) => p.internalCode)).toHaveLength(0);
-    expect(CATALOGO_COMPLETO.filter((p) => p.model)).toHaveLength(0);
+    expect(CATALOGO_COMPLETO.filter((p: any) => p.ean)).toHaveLength(0);
+    expect(CATALOGO_COMPLETO.filter((p: any) => p.internalCode)).toHaveLength(0);
+    expect(CATALOGO_COMPLETO.filter((p: any) => p.model)).toHaveLength(0);
   });
 
   it("itens 1..8 da Gomaq 372043 são avaliados contra o catálogo completo", () => {
-    const resultados = ITENS_372043.map((item) =>
+    const resultados = ITENS_372043.map((item: any) =>
       matchNfeProduct(item as any, CATALOGO_COMPLETO, { supplierId: "sup_gomaq", aliases: [] }),
     );
 
     expect(resultados).toHaveLength(8);
 
     // Helpers de relatório
-    const statusCount = (s) => resultados.filter((r) => r.status === s).length;
+    const statusCount = (s: string) => resultados.filter((r: any) => r.status === s).length;
 
     console.log("=== RELAÇÃO DOS 8 ITENS × CATÁLOGO COMPLETO ===");
     for (let i = 0; i < 8; i++) {
@@ -65,7 +65,7 @@ describe("VALIDAÇÃO FINAL — matching Gomaq 372043 × catálogo completo (53 
       console.log(`  status=${r.status} | score=${r.score} | source=${r.source}`);
       console.log(`  productId=${r.productId ?? "—"} | reason=${r.reason}`);
       if (r.productId) {
-        const p = CATALOGO_COMPLETO.find((x) => x._id === r.productId);
+        const p = CATALOGO_COMPLETO.find((x: any) => x._id === r.productId);
         console.log(`  produto cadastrado: ${p ? p.name : "—"} | brand=${p ? p.brand : "—"} | _id=${p ? p._id : "—"}`);
       }
       console.log("");
@@ -84,11 +84,11 @@ describe("VALIDAÇÃO FINAL — matching Gomaq 372043 × catálogo completo (53 
     expect(statusCount("possible")).toBe(1);
     expect(statusCount("not_found")).toBe(4);
 
-    const encontrados = resultados.filter((r) => r.status === "found").map((r) => r.productId);
+    const encontrados = resultados.filter((r: any) => r.status === "found").map((r: any) => r.productId);
 
-    const cx735AmareloId = CATALOGO_COMPLETO.find((p) => p.name === "Toner CX735 — Amarelo")._id;
-    const pvcId = CATALOGO_COMPLETO.find((p) => p.name === "Cartão PVC para crachá")._id;
-    const pecaTermicaId = CATALOGO_COMPLETO.find((p) => p.name === "Papel para impressora térmica")._id;
+    const cx735AmareloId = CATALOGO_COMPLETO.find((p: any) => p.name === "Toner CX735 — Amarelo")._id;
+    const pvcId = CATALOGO_COMPLETO.find((p: any) => p.name === "Cartão PVC para crachá")._id;
+    const pecaTermicaId = CATALOGO_COMPLETO.find((p: any) => p.name === "Papel para impressora térmica")._id;
 
     // Os 3 encontrados com o catálogo completo são: Amarelo CX735, Cartão PVC, Papel térmico.
     expect(encontrados).toEqual([cx735AmareloId, pvcId, pecaTermicaId]);
@@ -96,7 +96,7 @@ describe("VALIDAÇÃO FINAL — matching Gomaq 372043 × catálogo completo (53 
     // Item 5 (AltaLink Ciano) é o "possible" — conflito com Toner AltaLink — Preto.
     const [item5] = resultados;
     const it5 = resultados[4];
-    const altaLinkPossible = CATALOGO_COMPLETO.find((p) => p.name === "Toner AltaLink — Preto")._id;
+    const altaLinkPossible = CATALOGO_COMPLETO.find((p: any) => p.name === "Toner AltaLink — Preto")._id;
     expect(it5.status).toBe("possible");
     expect(it5.productId).toBe(altaLinkPossible);
     expect(it5.source).toBe("approximate");
