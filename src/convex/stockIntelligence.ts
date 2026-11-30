@@ -51,6 +51,7 @@ import {
   COST_UNAVAILABLE_LABEL,
   type ConsumptionAggregate,
   type OrganizationalMovement,
+  resolveConsumptionOrganizationIds,
 } from "../lib/consumption-organization";
 
 const periodArg = v.union(
@@ -261,10 +262,14 @@ export const consumptionByOrganization = query({
     }
 
     const organizationIds = new Set<Id<"organizations">>();
-    for (const request of requestById.values()) {
-      organizationIds.add(request.secretariaId);
-      if (request.departamentoId) organizationIds.add(request.departamentoId);
-      if (request.unidadeId) organizationIds.add(request.unidadeId);
+    for (const movement of relevantMovements) {
+      const request = movement.requestId
+        ? requestById.get(String(movement.requestId))
+        : undefined;
+      const attribution = resolveConsumptionOrganizationIds(movement, request);
+      if (attribution.secretariaId) organizationIds.add(attribution.secretariaId as Id<"organizations">);
+      if (attribution.departamentoId) organizationIds.add(attribution.departamentoId as Id<"organizations">);
+      if (attribution.unidadeId) organizationIds.add(attribution.unidadeId as Id<"organizations">);
     }
     const organizationDocs = await Promise.all(
       [...organizationIds].map((id) => ctx.db.get(id))
@@ -307,6 +312,7 @@ export const consumptionByOrganization = query({
       const request = movement.requestId
         ? requestById.get(String(movement.requestId))
         : undefined;
+      const attribution = resolveConsumptionOrganizationIds(movement, request);
       const product = productById.get(String(movement.productId));
       const allocationsForMovement = withdrawalsByMovement.get(String(movement._id)) ?? [];
       let unitCost: number | null = null;
@@ -346,17 +352,17 @@ export const consumptionByOrganization = query({
         categoryName: product ? categoryNameById.get(String(product.categoryId)) : undefined,
         unitOfMeasure: product?.unitOfMeasure ?? null,
         reason: request?.reason?.trim() || movement.observation || null,
-        secretariaId: request?.secretariaId ? String(request.secretariaId) : null,
-        departamentoId: request?.departamentoId ? String(request.departamentoId) : null,
-        unidadeId: request?.unidadeId ? String(request.unidadeId) : null,
-        secretariaName: request?.secretariaId
-          ? organizationNameById.get(String(request.secretariaId)) ?? null
+        secretariaId: attribution.secretariaId,
+        departamentoId: attribution.departamentoId,
+        unidadeId: attribution.unidadeId,
+        secretariaName: attribution.secretariaId
+          ? organizationNameById.get(String(attribution.secretariaId)) ?? null
           : null,
-        departamentoName: request?.departamentoId
-          ? organizationNameById.get(String(request.departamentoId)) ?? null
+        departamentoName: attribution.departamentoId
+          ? organizationNameById.get(String(attribution.departamentoId)) ?? null
           : null,
-        unidadeName: request?.unidadeId
-          ? organizationNameById.get(String(request.unidadeId)) ?? null
+        unidadeName: attribution.unidadeId
+          ? organizationNameById.get(String(attribution.unidadeId)) ?? null
           : null,
         unitCost,
       };
