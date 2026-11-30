@@ -71,7 +71,7 @@ export function resolveConsumptionOrganizationIds(
 }
 
 
-export const NO_ORGANIZATION_LABEL = "Sem solicitação vinculada";
+export const NO_ORGANIZATION_LABEL = "Sem vínculo organizacional";
 export const COST_UNAVAILABLE_LABEL = "Custo não informado";
 
 export type ConsumptionDimension =
