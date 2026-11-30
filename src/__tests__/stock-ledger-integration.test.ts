@@ -37,6 +37,9 @@ describe("integração do livro-razão em entradas e saídas", () => {
     expect(part).toContain("areaIsUnclassified: v.optional(v.boolean())");
     expect(part).toContain("areaIsUnclassified: args.areaIsUnclassified");
     expect(part).toContain("areaId: lotConsumption.areaId ?? args.areaId");
+    expect(part).toContain('secretariaId: v.optional(v.id("organizations"))');
+    expect(part).toContain("secretariaId: args.secretariaId");
+    expect(part).toContain("Departamento selecionado não pertence");
   });
   it("saída alternativa também é ledger-backed", () => {
     const movements = source("convex/stockMovements.ts");
@@ -145,6 +148,9 @@ describe("integração do livro-razão em devoluções e transferências", () =>
     const returnSchema = schema.slice(schema.indexOf("returns: defineTable({"), schema.indexOf("returnLotAllocations: defineTable({"));
     expect(movementSchema).toContain('transferId: v.optional(v.id("stockTransfers"))');
     expect(movementSchema).toContain('toLocationId: v.optional(v.id("storageLocations"))');
+    expect(movementSchema).toContain('secretariaId: v.optional(v.id("organizations"))');
+    expect(movementSchema).toContain('departamentoId: v.optional(v.id("organizations"))');
+    expect(movementSchema).toContain('unidadeId: v.optional(v.id("organizations"))');
     expect(transferSchema).toContain('movementId: v.optional(v.id("stockMovements"))');
     expect(returnSchema).toContain('areaId: v.optional(v.id("stockAreas"))');
   });
