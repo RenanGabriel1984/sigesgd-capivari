@@ -156,7 +156,7 @@ function itemIsCoherent(item: DanfeItem): boolean {
   if (!(item.quantity > 0)) return false;
   if (!(item.unitValue >= 0) || !(item.totalValue > 0)) return false;
   if (!/[A-Za-zÀ-ÿ]/.test(item.description) || item.description.trim().length < 5) return false;
-  if (!/^(?=.{3,20}$)(?=.*\d)[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(item.code)) return false;
+  if (!/^\d{3,7}$/.test(item.code)) return false;
   const expected = item.quantity * item.unitValue;
   const tolerance = Math.max(ITEM_TOTAL_TOLERANCE, expected * 0.01);
   return Math.abs(expected - item.totalValue) <= tolerance;
@@ -750,7 +750,7 @@ interface ValueWindow {
  * associaria o produto errado por alias).
  */
 const ITEM_CODE_NO_INDEX_RE =
-  /^(?!\d{8}$)(?!\d{1,2}\/\d{1,2}\/\d{2,4}$)(?=.{3,20}$)(?=.*\d)[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+  /^(?!\d{8}$)(?!\d{1,2}\/\d{1,2}\/\d{2,4}$)(?=.{4,20}$)(?=.*\d)[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
 const ALPHA_UNIT_RE = /^[A-Za-zÀ-ÿ]{1,6}\.?$/;
 
@@ -920,6 +920,7 @@ function findItemValueWindow(tokens: string[]): ValueWindow | null {
  */
 function isTrailingColumnCode(token: string): boolean {
   if (/^\d{2,9}$/.test(token)) return true; // CST/CFOP/NCM sem pontuação
+  if (/^5\.\d{3}$/.test(token)) return true; // CFOP que o OCR manteve com ponto (5.102)
   if (/^\d{4}\.?\d{4}$/.test(token)) return true; // NCM pontuado (8471.6053)
   if (/^\d{2}\.\d{3}\.\d{3}$/.test(token)) return false; // parece CNPJ parcial
   return false;
@@ -937,7 +938,9 @@ function normalizeItemDescription(tokens: string[]): { description: string; ncm?
 
   while (end > 0) {
     const token = tokens[end - 1];
-    if (isItemColumnLabel(token)) {
+    if (isItemColumnLabel(token) || token.toUpperCase() === "UNID") {
+      // UNID pode ser a unidade da mercadoria na janela de valores, mas não
+      // integra a descrição do item quando aparece entre os rótulos fiscais.
       end--;
       continue;
     }
@@ -1035,7 +1038,10 @@ function splitItemTokens(line: string): string[] {
     .filter((token) => token.length > 0 && !/^[=:]$/.test(token));
 
   const tokens = rawTokens.flatMap((raw) => {
-    let token = stripEdgeResidue(raw);
+    // Só limpamos pontuação de borda quando o token continua sendo um preço
+    // reconhecível. Colchetes em CST (ex.: [0102]) precisam ser preservados.
+    const stripped = stripEdgeResidue(raw);
+    let token = PRICE_TOKEN_RE.test(stripped) ? stripped : raw;
     // Corrige glifos confundidos somente em tokens numéricos, nunca no código
     // ou na descrição do produto.
     if (/^\d[\dOoQIl!SsBbZzGgDd.,]*$/i.test(token)) {
@@ -1487,10 +1493,8 @@ function receiptStubEmitterName(
   if (!match) return undefined;
   const name = nameFromText(match[1]);
   if (!name || !CORPORATE_HINT.test(name)) return undefined;
-  const lineIndex = Math.max(
-    0,
-    headerLines.findIndex((line) => /RECEBEMOS\s+DE/i.test(line)),
-  );
+  const receiptLineIndex = lines.findIndex((line) => /RECEBEMOS\s+DE/i.test(line));
+  const lineIndex = Math.max(0, receiptLineIndex);
   return { name, lineIndex };
 }
 
