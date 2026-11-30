@@ -43,6 +43,7 @@ export default function Exit() {
   const products = useQuery(api.products.listActive);
   const locSummary = useQuery(api.stockSetup.productLocationSummary);
   const users = useQuery(api.users.listUserOptions);
+  const organizations = useQuery(api.organizations.list);
   const quickExit = useMutation(api.stockSetup.quickExit);
 
   const [step, setStep] = useState(0);
@@ -51,9 +52,9 @@ export default function Exit() {
   const [quantity, setQuantity] = useState("1");
   const [receiverId, setReceiverId] = useState<string>(user?._id ?? "");
   const [receiverName, setReceiverName] = useState(user?.name ?? "");
-  const [secretaria, setSecretaria] = useState("");
-  const [departamento, setDepartamento] = useState("");
-  const [unidade, setUnidade] = useState("");
+  const [secretariaId, setSecretariaId] = useState("");
+  const [departamentoId, setDepartamentoId] = useState("");
+  const [unidadeId, setUnidadeId] = useState("");
   const [locationId, setLocationId] = useState("");
   const [areaId, setAreaId] = useState("");
   const [reason, setReason] = useState<string>(REASONS[0]);
@@ -99,7 +100,28 @@ export default function Exit() {
   const afterExit = Math.max(0, available - qty);
 
   const activeUsers = (users ?? []).filter((u: any) => u.active !== false);
-  const destination = [secretaria, departamento, unidade].filter(Boolean).join(" → ");
+  const orgList = organizations?.orgs ?? [];
+  const secretarias = useMemo(
+    () => orgList.filter((org: any) => org.type === "secretaria" && org.active),
+    [orgList],
+  );
+  const departamentos = useMemo(
+    () => orgList.filter((org: any) =>
+      org.type === "departamento" && org.active && org.parentId === secretariaId
+    ),
+    [orgList, secretariaId],
+  );
+  const unidades = useMemo(() => {
+    const parentId = departamentoId || secretariaId;
+    return orgList.filter((org: any) =>
+      org.type === "unidade" && org.active && org.parentId === parentId
+    );
+  }, [orgList, secretariaId, departamentoId]);
+  const destination = [
+    secretarias.find((org: any) => String(org._id) === secretariaId)?.name,
+    departamentos.find((org: any) => String(org._id) === departamentoId)?.name,
+    unidades.find((org: any) => String(org._id) === unidadeId)?.name,
+  ].filter(Boolean).join(" → ");
 
   if (products === undefined) {
     return (
@@ -137,6 +159,9 @@ export default function Exit() {
         locationId: locationId as any,
         areaId: areaId && areaId !== "unclassified" ? (areaId as any) : undefined,
         areaIsUnclassified: areaId === "unclassified" ? true : undefined,
+        secretariaId: secretariaId ? secretariaId as any : undefined,
+        departamentoId: departamentoId ? departamentoId as any : undefined,
+        unidadeId: unidadeId ? unidadeId as any : undefined,
         destination: destination || "Não informado",
         receiverName: receiverName.trim() || (activeUsers.find((u: any) => u._id === receiverId)?.name ?? user?.name ?? "Não informado"),
         reason,
@@ -153,7 +178,7 @@ export default function Exit() {
 
   const reset = () => {
     setStep(0); setSearch(""); setProductId(null); setQuantity("1");
-    setSecretaria(""); setDepartamento(""); setUnidade(""); setLocationId(""); setAreaId("");
+    setSecretariaId(""); setDepartamentoId(""); setUnidadeId(""); setLocationId(""); setAreaId("");
     setReason(REASONS[0]); setOsNumber(""); setObservation(""); setResult(null);
   };
 
@@ -380,10 +405,55 @@ export default function Exit() {
                   </div>
                   <div>
                     <Label className="text-base font-semibold flex items-center gap-2"><Building2 className="h-4 w-4" /> Para onde vai?</Label>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Selecione a estrutura cadastrada para que o consumo seja corretamente atribuído nos relatórios gerenciais. O destino é opcional para retiradas sem vínculo organizacional.
+                    </p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
-                      <Input value={secretaria} onChange={(e) => setSecretaria(e.target.value)} placeholder="Secretaria" />
-                      <Input value={departamento} onChange={(e) => setDepartamento(e.target.value)} placeholder="Departamento (opcional)" />
-                      <Input value={unidade} onChange={(e) => setUnidade(e.target.value)} placeholder="Unidade (opcional)" />
+                      <Select
+                        value={secretariaId || "none"}
+                        onValueChange={(value) => {
+                          setSecretariaId(value === "none" ? "" : value);
+                          setDepartamentoId("");
+                          setUnidadeId("");
+                        }}
+                      >
+                        <SelectTrigger><SelectValue placeholder="Secretaria" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Sem Secretaria</SelectItem>
+                          {secretarias.map((org: any) => (
+                            <SelectItem key={org._id} value={String(org._id)}>{org.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Select
+                        value={departamentoId || "none"}
+                        disabled={!secretariaId}
+                        onValueChange={(value) => {
+                          setDepartamentoId(value === "none" ? "" : value);
+                          setUnidadeId("");
+                        }}
+                      >
+                        <SelectTrigger><SelectValue placeholder="Departamento (opcional)" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Sem Departamento</SelectItem>
+                          {departamentos.map((org: any) => (
+                            <SelectItem key={org._id} value={String(org._id)}>{org.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Select
+                        value={unidadeId || "none"}
+                        disabled={!secretariaId}
+                        onValueChange={(value) => setUnidadeId(value === "none" ? "" : value)}
+                      >
+                        <SelectTrigger><SelectValue placeholder="Unidade (opcional)" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Sem Unidade</SelectItem>
+                          {unidades.map((org: any) => (
+                            <SelectItem key={org._id} value={String(org._id)}>{org.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
 

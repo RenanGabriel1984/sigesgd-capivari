@@ -15,9 +15,10 @@
  *   movimento cancelado ficam de fora);
  * • agrupamento NUNCA mistura dimensões: cada saída entra uma única vez, na
  *   dimensão pedida;
- * • quando a saída não tem solicitação vinculada, ela NÃO é atribuída a
- *   nenhuma Secretaria — vai para "Sem solicitação vinculada", jamais para uma
- *   Secretaria inventada;
+ * • saídas de solicitações usam a hierarquia da solicitação; saídas rápidas
+ *   usam a hierarquia estruturada gravada na movimentação;
+ * • movimentações antigas ou sem destino informado ficam em "Sem vínculo
+ *   organizacional" — jamais são atribuídas a uma Secretaria inventada;
  * • NENHUM valor é estimado. Sem custo confiável, o texto é
  *   "Custo não informado".
  */
@@ -27,7 +28,7 @@ import {
   type ConsumptionPeriod,
 } from "./consumption-history";
 
-/** Movimentação enrichida com a hierarquia organizacional da solicitação. */
+/** Movimentação enriquecida com a hierarquia organizacional efetivamente registrada. */
 export interface OrganizationalMovement extends ConsumableMovement {
   productId: string;
   productName?: string;
@@ -42,11 +43,38 @@ export interface OrganizationalMovement extends ConsumableMovement {
   /** Motivo declarado na solicitação ou observação registrada na saída. */
   reason?: string | null;
   unitOfMeasure?: string | null;
-  /** Custo unitário do LOTE de origem, quando conhecido. */
   unitCost?: number | null;
 }
 
-export const NO_ORGANIZATION_LABEL = "Sem solicitação vinculada";
+/**
+ * Resolve a classificação organizacional de uma saída.
+ * Solicitações formais são a fonte prioritária; saídas rápidas usam os IDs
+ * organizacionais gravados diretamente na movimentação.
+ */
+export function resolveConsumptionOrganizationIds(
+  movement: {
+    secretariaId?: string | null;
+    departamentoId?: string | null;
+    unidadeId?: string | null;
+  },
+  request?: {
+    secretariaId?: string | null;
+    departamentoId?: string | null;
+    unidadeId?: string | null;
+  } | null,
+): { secretariaId: string | null; departamentoId: string | null; unidadeId: string | null } {
+  const source = request ?? movement;
+  return {
+    secretariaId: source.secretariaId ?? null,
+    departamentoId: source.departamentoId ?? null,
+    unidadeId: source.unidadeId ?? null,
+  };
+}
+
+
+export const NO_ORGANIZATION_LABEL = "Sem vínculo organizacional";
+export const NO_DEPARTMENT_LABEL = "Sem departamento vinculado";
+export const NO_UNIT_LABEL = "Sem unidade vinculada";
 export const COST_UNAVAILABLE_LABEL = "Custo não informado";
 
 export type ConsumptionDimension =
@@ -69,8 +97,8 @@ export function organizationOf(movement: OrganizationalMovement, dimension: Cons
   if (dimension === "product") return movement.productName ?? "Produto não identificado";
   if (dimension === "category") return movement.categoryName ?? "Categoria não identificada";
   if (dimension === "secretaria") return movement.secretariaName || NO_ORGANIZATION_LABEL;
-  if (dimension === "departamento") return movement.departamentoName || NO_ORGANIZATION_LABEL;
-  return movement.unidadeName || NO_ORGANIZATION_LABEL;
+  if (dimension === "departamento") return movement.departamentoName || NO_DEPARTMENT_LABEL;
+  return movement.unidadeName || NO_UNIT_LABEL;
 }
 
 export interface ConsumptionAggregate {
