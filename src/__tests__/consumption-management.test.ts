@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import {
   aggregateConsumptionHierarchy,
   resolveConsumptionOrganizationIds,
+  organizationOf,
+  NO_ORGANIZATION_LABEL,
   type OrganizationalMovement,
 } from "@/lib/consumption-organization";
 import { getConsumptionPeriod } from "@/lib/consumption-history";
@@ -41,6 +43,14 @@ describe("Consumo gerencial — cruzamento organizacional", () => {
       departamentoId: "departamento-rapido",
       unidadeId: "unidade-rapida",
     });
+  });
+
+  it("mantém destino neutro para registros antigos sem Secretaria e não inventa atribuição", () => {
+    expect(NO_ORGANIZATION_LABEL).toBe("Sem vínculo organizacional");
+    expect(organizationOf(movement({
+      secretariaId: null,
+      secretariaName: null,
+    }), "secretaria")).toBe(NO_ORGANIZATION_LABEL);
   });
 
   it("mantém a solicitação formal como fonte prioritária quando existir", () => {
@@ -152,6 +162,7 @@ describe("Consumo gerencial — cruzamento organizacional", () => {
     expect(source).toContain('allocation.allocationType !== "withdrawal"');
     expect(source).toContain("Math.abs(allocatedQuantity - movement.quantity)");
     expect(source).toContain("resolveConsumptionOrganizationIds");
+    expect(source).toContain("movement.reason?.trim()");
     expect(schema).toContain('.index("by_created_at", ["createdAt"])');
   });
 });
