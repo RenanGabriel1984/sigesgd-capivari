@@ -28,6 +28,11 @@ const rbacSrc = readFileSync(resolve(ROOT, "src/convex/rbac.ts"), "utf-8");
 const repSrc = readFileSync(resolve(ROOT, "src/convex/dataRepairs.ts"), "utf-8");
 
 describe("etapa 1 — técnico consulta estoque e cria requisição", () => {
+  it("gestor de estoque consulta a hierarquia organizacional sem administrar cadastros", () => {
+    expect(roleHasPermission("stock_manager", "organizations.view")).toBe(true);
+    expect(roleHasPermission("stock_manager", "organizations.manage")).toBe(false);
+  });
+
   it("técnico tem stock.view/products.view mas não pode mutar estoque", () => {
     expect(roleHasPermission("technician", "stock.view")).toBe(true);
     expect(roleHasPermission("technician", "products.view")).toBe(true);
