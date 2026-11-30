@@ -644,12 +644,12 @@ const ITEM_INDEX_RE = /^\d{1,3}$/;
  *  • não é data (`28/09/2026`) nem valor monetário (vírgula é proibida).
  */
 const ITEM_CODE_RE = /^(?!\d{1,2}\/\d{1,2}\/\d{2,4}$)(?=.{3,20}$)(?=.*\d)[A-Za-z0-9][A-Za-z0-9._/-]*$/;
-const QUANTITY_TOKEN_RE = /^\d{1,9}(?:[.,]\d{1,4})?$/;
+const QUANTITY_TOKEN_RE = /^\d{1,9}(?:[.,]\d{1,8})?$/;
 // Aceita 2 a 4 decimais: o OCR real do PDF/PNG já imprimiu preços e
 // quantidades com 4 casas (ex.: "52,9400", "25,0000") — travar em 2
 // decimais fazia o item inteiro deixar de ser identificado (defeito real da
 // Rodada 21).
-const PRICE_TOKEN_RE = /^(?:\d{1,3}(?:\.\d{3})*,\d{2,4}|\d+,\d{2,4}|\d+\.\d{2,4})$/;
+const PRICE_TOKEN_RE = /^(?:\d{1,3}(?:\.\d{3})*,\d{2,6}|\d+,\d{2,6}|\d+\.\d{2,6})$/;
 
 /** O OCR pode colar o total em duas partes: "1.323,"
  * "50". Se parte, detectamos "R$ 1, 323,50" e "1.323,"+"50" e
@@ -703,7 +703,6 @@ const FORBIDDEN_UNITS = new Set([
   "NCM",
   "CST",
   "CFOP",
-  "UNID",
   "ICMS",
   "IPI",
   "PIS",
@@ -725,7 +724,7 @@ const FORBIDDEN_UNITS = new Set([
  * pela janela de valores — nunca como unidade/descrição.
  */
 const ITEM_COLUMN_LABELS = new Set([
-  "NCM", "NCM/SH", "SH", "CST", "CSOSN", "CFOP", "UNID", "UNIDADE",
+  "NCM", "NCM/SH", "SH", "CST", "CSOSN", "CFOP", "UNIDADE",
   "QUANT", "QUANTIDADE", "QTDE", "QTD", "VU", "VT", "V.UNIT", "VUNIT",
   "UNITARIO", "UNITÁRIO", "V.TOTAL", "VTOTAL", "ALIQ", "ICMS", "IPI",
 ]);
@@ -767,6 +766,11 @@ function parsePrice(token: string): number {
 }
 
 function parseQuantity(token: string): number {
+  if (/^\d{9}$/.test(token)) {
+    // A vírgula decimal pode desaparecer no OCR ("2,00000000" → "200000000").
+    // Só será aproveitado quando a quantidade também fechar com unitário × total.
+    return Number(`${token[0]}.${token.slice(1)}`);
+  }
   if (!QUANTITY_TOKEN_RE.test(token)) return NaN;
   return Number(token.replace(",", "."));
 }
@@ -916,6 +920,7 @@ function findItemValueWindow(tokens: string[]): ValueWindow | null {
  */
 function isTrailingColumnCode(token: string): boolean {
   if (/^\d{2,9}$/.test(token)) return true; // CST/CFOP/NCM sem pontuação
+  if (/^5\.\d{3}$/.test(token)) return true; // CFOP que o OCR manteve com ponto (5.102)
   if (/^\d{4}\.?\d{4}$/.test(token)) return true; // NCM pontuado (8471.6053)
   if (/^\d{2}\.\d{3}\.\d{3}$/.test(token)) return false; // parece CNPJ parcial
   return false;
@@ -933,7 +938,9 @@ function normalizeItemDescription(tokens: string[]): { description: string; ncm?
 
   while (end > 0) {
     const token = tokens[end - 1];
-    if (isItemColumnLabel(token)) {
+    if (isItemColumnLabel(token) || token.toUpperCase() === "UNID") {
+      // UNID pode ser a unidade da mercadoria na janela de valores, mas não
+      // integra a descrição do item quando aparece entre os rótulos fiscais.
       end--;
       continue;
     }
@@ -1023,10 +1030,37 @@ function parseItemTokens(
  * direita, quebrava a janela de valores e o item deixava de ser identificado).
  */
 function splitItemTokens(line: string): string[] {
-  return line
+  const rawTokens = line
     .replace(/R\$\s*/gi, " ")
+    .replace(/(\d{1,2}\.\d{3})(UNID|UND|PC|PÇ|CX|KG|G|L|LT|ML|PCT|FD|RL)\b/gi, "$1 $2")
+    .replace(/\|/g, " ")
     .split(" ")
-    .filter((token) => token.length > 0 && !/^[|=:]$/.test(token));
+    .filter((token) => token.length > 0 && !/^[=:]$/.test(token));
+
+  const tokens = rawTokens.flatMap((raw) => {
+    // Só limpamos pontuação de borda quando o token continua sendo um preço
+    // reconhecível. Colchetes em CST (ex.: [0102]) precisam ser preservados.
+    const stripped = stripEdgeResidue(raw);
+    let token = PRICE_TOKEN_RE.test(stripped) ? stripped : raw;
+    // Corrige glifos confundidos somente em tokens numéricos, nunca no código
+    // ou na descrição do produto.
+    if (/^\d[\dOoQIl!SsBbZzGgDd.,]*$/i.test(token)) {
+      token = normalizeDigitGlyphs(token).replace(/([0-9])D(?=[0-9])/gi, (_match, digit: string) => `${digit}0`);
+    }
+
+    // OCR pode colar quantidade e valor unitário sem espaço. A divisão só é
+    // aceita quando ambos preservam os padrões numéricos da tabela.
+    const joined = token.match(/^(\d{1,2},\d{4,8})(\d{1,3},\d{4,6})$/);
+    return joined ? [joined[1], joined[2]] : [token];
+  });
+
+  return tokens.filter((token, index, all) => {
+    // "O" isolado entre dois valores é ruído de OCR, não uma coluna da linha.
+    if (!/^[OoQ]$/i.test(token)) return true;
+    const previous = stripEdgeResidue(all[index - 1] ?? "");
+    const next = stripEdgeResidue(all[index + 1] ?? "");
+    return !(PRICE_TOKEN_RE.test(previous) && PRICE_TOKEN_RE.test(next));
+  });
 }
 
 function parseItemLine(rawLine: string | null | undefined): ItemLine | null {
@@ -1280,7 +1314,7 @@ function cutAtColumnBoundary(value: string): string {
 }
 
 /** Marcadores de ruído que encerram o valor do campo ("dt 28/09/26"). */
-const NAME_NOISE_TOKEN = /^(?:dt|data|emiss\w*|hora|n[ºo°]\.?|nr\.?|ref\.?|cnpj|cpf)$/i;
+const NAME_NOISE_TOKEN = /^(?:dt|data|emiss\w*|hora|n[ºo°]\.?|nr\.?|ref\.?|cnpj|cpf|isento|isenta)$/i;
 
 /**
  * Corta o resíduo numérico posterior ao nome ("INCOTECH COMPANY LTDA 00002267
@@ -1448,21 +1482,19 @@ function nameLabelValue(line: string, next?: string): string | undefined {
 function receiptStubEmitterName(
   lines: string[],
 ): { name: string; lineIndex: number } | undefined {
-  const recipientIndex = lines.findIndex(
-    (line) => sectionLabelMatch(line)?.key === "destinatario",
-  );
-  const headerLines = recipientIndex >= 0 ? lines.slice(0, recipientIndex) : lines;
-  const headerText = headerLines.join(" ").replace(/\s+/g, " ");
+  // O OCR da página inteira e o OCR por regiões podem ser concatenados em
+  // ordens diferentes da posição física. Uma linha de "recebedor" da página
+  // pode aparecer antes do canhoto regional; por isso a busca usa o texto
+  // consolidado inteiro e se ancora na frase exclusiva do canhoto.
+  const headerText = lines.join(" ").replace(/\s+/g, " ");
   const match = headerText.match(
     /RECEBEMOS\s+DE\s+(.{3,180}?)\s+OS\s+PRODUTOS?\s+CONSTANTES\s+DA\s+NOTA\s+FISCAL/i,
   );
   if (!match) return undefined;
   const name = nameFromText(match[1]);
   if (!name || !CORPORATE_HINT.test(name)) return undefined;
-  const lineIndex = Math.max(
-    0,
-    headerLines.findIndex((line) => /RECEBEMOS\s+DE/i.test(line)),
-  );
+  const receiptLineIndex = lines.findIndex((line) => /RECEBEMOS\s+DE/i.test(line));
+  const lineIndex = Math.max(0, receiptLineIndex);
   return { name, lineIndex };
 }
 
@@ -1749,7 +1781,7 @@ function extractProcessNumber(text: string): string | undefined {
 
 /** Rótulos do total da NF (o valor pode cair na linha seguinte, no OCR). */
 const TOTAL_VALUE_LABEL =
-  /(?:VALOR|VL)\.?\s*TOTAL(?:\s+(?:DA|DO|DE))?(?:\s+NF-?E?|\s+NOTA(?:\s+FISCAL)?|\s+PRODUTOS?)?\s*\.?\s*:?\s*/i;
+  /(?:VALOR|VL)\.?\s*TOTAL(?:\s+(?:(?:DA|DO|DOS|DE|DAS)\s+)?(?:NF-?E?\b|NOTA(?:\s+FISCAL)?\b|PRODUTOS?\b))?\s*\.?\s*:?\s*/i;
 
 function readMoney(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
@@ -1764,15 +1796,23 @@ function readMoney(raw: string | undefined): number | undefined {
     // primeiro dígito, sem quebrar valores como "323,50".
     .replace(/(\d)\s*\.\s*(\d{3})\b/g, "$1.$2")
     .replace(/(\d)\s*,\s*(\d{3},\d{2})/g, "$1.$2");
-  const match = normalized.match(/\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2}/);
-  if (!match) return undefined;
-  const value = parsePrice(match[0]);
-  return isFinite(value) && value > 0 ? value : undefined;
+  const matches = [...normalized.matchAll(/\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2}/g)];
+  // Em quadros de totais, os valores vêm alinhados em sequência; o campo
+  // "Valor total ..." é a última coluna à direita. Ignorar zeros intermediários
+  // evita confundir base/ICMS/frete com o total da nota.
+  for (let index = matches.length - 1; index >= 0; index--) {
+    const value = parsePrice(matches[index][0]);
+    if (isFinite(value) && value > 0) return value;
+  }
+  return undefined;
 }
 
 /** Linha essencialmente numérica — a coluna de valores de uma tabela de totais. */
 function isValueOnlyLine(line: string): boolean {
-  return line.replace(/R\s*\$/gi, " ").replace(/[0-9.,\s]/g, "").trim().length === 0;
+  return line
+    .replace(/R\s*\$/gi, " ")
+    .replace(/[0-9.,\s\[\](){}|*+\-–—]/g, "")
+    .trim().length === 0;
 }
 
 interface TotalCandidate {
