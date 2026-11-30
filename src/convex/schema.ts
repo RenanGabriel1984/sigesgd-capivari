@@ -442,6 +442,11 @@ const schema = defineSchema(
       userId: v.id("users"),
       supplierId: v.optional(v.id("suppliers")),
       requestId: v.optional(v.id("requests")),
+      // Destino organizacional direto para saídas rápidas sem solicitação formal.
+      // Opcional para preservar todos os movimentos históricos.
+      secretariaId: v.optional(v.id("organizations")),
+      departamentoId: v.optional(v.id("organizations")),
+      unidadeId: v.optional(v.id("organizations")),
       entryId: v.optional(v.id("entries")),
       // Classificação efetiva do movimento; a localização física é independente.
       areaId: v.optional(v.id("stockAreas")),
