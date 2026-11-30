@@ -50,8 +50,9 @@ export default function Exit() {
   const [search, setSearch] = useState("");
   const [productId, setProductId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState("1");
-  const [receiverId, setReceiverId] = useState<string>(user?._id ?? "");
-  const [receiverName, setReceiverName] = useState(user?.name ?? "");
+  const [responsibleUserId, setResponsibleUserId] = useState("");
+  const [responsibleName, setResponsibleName] = useState("");
+  const [collectedByName, setCollectedByName] = useState("");
   const [secretariaId, setSecretariaId] = useState("");
   const [departamentoId, setDepartamentoId] = useState("");
   const [unidadeId, setUnidadeId] = useState("");
@@ -163,7 +164,11 @@ export default function Exit() {
         departamentoId: departamentoId ? departamentoId as any : undefined,
         unidadeId: unidadeId ? unidadeId as any : undefined,
         destination: destination || "Não informado",
-        receiverName: receiverName.trim() || (activeUsers.find((u: any) => u._id === receiverId)?.name ?? user?.name ?? "Não informado"),
+        // receiverName remains as a compatibility alias for older deployments.
+        receiverName: responsibleName.trim(),
+        responsibleUserId: responsibleUserId ? responsibleUserId as any : undefined,
+        responsibleName: responsibleName.trim(),
+        collectedByName: collectedByName.trim(),
         reason,
         osNumber: osNumber.trim() || undefined,
         observation: observation.trim() || undefined,
@@ -178,11 +183,24 @@ export default function Exit() {
 
   const reset = () => {
     setStep(0); setSearch(""); setProductId(null); setQuantity("1");
+    setResponsibleUserId(""); setResponsibleName(""); setCollectedByName("");
     setSecretariaId(""); setDepartamentoId(""); setUnidadeId(""); setLocationId(""); setAreaId("");
     setReason(REASONS[0]); setOsNumber(""); setObservation(""); setResult(null);
   };
 
-  const next = () => setStep((s) => Math.min(s + 1, 4));
+  const next = () => {
+    if (step === 2) {
+      if (!responsibleName.trim()) {
+        toast.error("Informe quem ficará responsável pelo material.");
+        return;
+      }
+      if (!collectedByName.trim()) {
+        toast.error("Informe quem está retirando fisicamente o material.");
+        return;
+      }
+    }
+    setStep((s) => Math.min(s + 1, 4));
+  };
   const back = () => setStep((s) => Math.max(s - 1, 0));
 
   return (
@@ -384,11 +402,27 @@ export default function Exit() {
               {/* PASSO 3 — quem / para onde */}
               {step === 2 && (
                 <div className="space-y-4">
-                  <div>
-                    <Label className="text-base font-semibold flex items-center gap-2"><User className="h-4 w-4" /> Quem está retirando?</Label>
-                    <div className="flex gap-2 mt-2">
-                      <Select value={receiverId} onValueChange={(v) => { setReceiverId(v); setReceiverName(activeUsers.find((u: any) => u._id === v)?.name ?? receiverName); }}>
-                        <SelectTrigger className="flex-1"><SelectValue placeholder="Selecionar pessoa" /></SelectTrigger>
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <div>
+                        <Label className="text-base font-semibold flex items-center gap-2">
+                          <User className="h-4 w-4" /> Quem ficará responsável pelo material?
+                        </Label>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Servidor a quem o material será destinado. Pode ser diferente da pessoa que vem retirar.
+                        </p>
+                      </div>
+                      <Select
+                        value={responsibleUserId || undefined}
+                        onValueChange={(value) => {
+                          const selected = activeUsers.find((u: any) => u._id === value);
+                          setResponsibleUserId(value);
+                          if (selected) setResponsibleName(selected.name);
+                        }}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Selecionar servidor cadastrado (opcional)" />
+                        </SelectTrigger>
                         <SelectContent>
                           {activeUsers.map((u: any) => (
                             <SelectItem key={u._id} value={u._id}>{u.name}</SelectItem>
@@ -396,11 +430,34 @@ export default function Exit() {
                         </SelectContent>
                       </Select>
                       <Input
-                        value={receiverName}
-                        onChange={(e) => setReceiverName(e.target.value)}
-                        placeholder="Nome"
-                        className="flex-1"
+                        value={responsibleName}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setResponsibleName(value);
+                          const selected = activeUsers.find((u: any) => u._id === responsibleUserId);
+                          if (selected && selected.name !== value.trim()) setResponsibleUserId("");
+                        }}
+                        placeholder="Nome completo do servidor responsável"
+                        aria-label="Nome completo do servidor responsável pelo material"
                       />
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-base font-semibold flex items-center gap-2">
+                        <User className="h-4 w-4" /> Quem está retirando fisicamente?
+                      </Label>
+                      <p className="text-xs text-muted-foreground">
+                        Informe a pessoa que compareceu ao estoque para buscar ou transportar o material.
+                      </p>
+                      <Input
+                        value={collectedByName}
+                        onChange={(e) => setCollectedByName(e.target.value)}
+                        placeholder="Nome completo de quem está retirando"
+                        aria-label="Nome completo de quem está retirando fisicamente o material"
+                      />
+                    </div>
+                    <div className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">Registrado por:</span>{" "}
+                      {user?.name ?? "Usuário autenticado"} — identificação automática da pessoa conectada ao sistema.
                     </div>
                   </div>
                   <div>
@@ -518,7 +575,9 @@ export default function Exit() {
                       ["Material", selectedProduct.name],
                       ["Quantidade", `${qty} ${UNIT_LABELS[selectedProduct.unitOfMeasure] ?? selectedProduct.unitOfMeasure}`],
                       ["Destino", destination || "Não informado"],
-                      ["Responsável", receiverName.trim() || (activeUsers.find((u: any) => u._id === receiverId)?.name ?? "—")],
+                      ["Responsável pelo material", responsibleName.trim() || "—"],
+                      ["Retirado fisicamente por", collectedByName.trim() || "—"],
+                      ["Registrado por", user?.name ?? "Usuário autenticado"],
                       ["Motivo", reason],
                       ...(osNumber ? [["O.S.", osNumber]] : []),
                     ].map(([k, v]) => (
