@@ -42,9 +42,34 @@ export interface OrganizationalMovement extends ConsumableMovement {
   /** Motivo declarado na solicitação ou observação registrada na saída. */
   reason?: string | null;
   unitOfMeasure?: string | null;
-  /** Custo unitário do LOTE de origem, quando conhecido. */
   unitCost?: number | null;
 }
+
+/**
+ * Resolve a classificação organizacional de uma saída.
+ * Solicitações formais são a fonte prioritária; saídas rápidas usam os IDs
+ * organizacionais gravados diretamente na movimentação.
+ */
+export function resolveConsumptionOrganizationIds(
+  movement: {
+    secretariaId?: string | null;
+    departamentoId?: string | null;
+    unidadeId?: string | null;
+  },
+  request?: {
+    secretariaId?: string | null;
+    departamentoId?: string | null;
+    unidadeId?: string | null;
+  } | null,
+): { secretariaId: string | null; departamentoId: string | null; unidadeId: string | null } {
+  const source = request ?? movement;
+  return {
+    secretariaId: source.secretariaId ?? null,
+    departamentoId: source.departamentoId ?? null,
+    unidadeId: source.unidadeId ?? null,
+  };
+}
+
 
 export const NO_ORGANIZATION_LABEL = "Sem solicitação vinculada";
 export const COST_UNAVAILABLE_LABEL = "Custo não informado";
