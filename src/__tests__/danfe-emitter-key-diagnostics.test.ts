@@ -118,6 +118,43 @@ describe("DANFE — diagnóstico das regiões OCR", () => {
     expect(productRegion.caracteres).toBe(productOcr.length);
   });
 
+  it("recupera o nome do canhoto mesmo quando o OCR da página vem antes das regiões", () => {
+    const scrambledOcr = [
+      "Data de recebimento Identificação e assinatura do recebedor Dória!",
+      ...OCR_HEADER.split("\n"),
+    ].join("\n");
+    const parsed = parseDanfeText(scrambledOcr);
+    expect(parsed.emitterName).toBe("CASSIA COMERCIO E DISTRIBUICAO LTDA");
+    expect(parsed.notes?.emitterName).toMatch(/canhoto da DANFE/i);
+  });
+
+  it("remove ISENTO do final do nome do destinatário", () => {
+    const parsed = parseDanfeText(OCR_HEADER);
+    expect(parsed.receiverName).toBe("PREFEITURA MUNICIPAL DE CAPIVARI");
+  });
+
+  it("reconhece itens com colunas OCR coladas e escolhe o total da nota, não a base do ICMS", () => {
+    const document = [
+      ...OCR_HEADER.split("\n"),
+      "Cálculo do imposto",
+      "Base de cálculo do ICMS Valor do ICMS Base de cálculo do ICMS Subst. Valor do ICMS Subst. Valor do FCP ST Valor total dos produtos",
+      "788,29 141,89 0,00 0,00 0,00 — [1.972,46",
+      "Valor do frete Valor do seguro Desconto Outras despesas acessórias Valor do IPI Valor total da nota",
+      "0,00 0,00 0,00 0,00 0,00 * [1.972,46",
+      "Itens da nota fiscal",
+      "765 COSAN AR VAGUO 500GR 09012100 020 5.102 POT 50,000000 32,260000 1.613,00",
+      "loos4 HA MATE UNIAO DA VITORIA 250 GR 09030090 020 5.102 CX 6,00000000|10,020000 60,12] 40,08 7,21/ 0,00/18,0000| 0,00)",
+      "lbo358 ADOCANTE ADOCYL 100ML Y 1069090 020] 5.102UNID 200000000] 8,130000 16,26) 10,84 1,95 0,00/18,0000 0,00]",
+      "lo266 ACUCAR CRISTAL 5KG - SOLIMAR 17019900 020 5.103 PC 12,000D000023,59000 O 283,08 110,09 19,82 0,00 18,0000 0,00",
+    ].join("\n");
+
+    const parsed = parseDanfeText(document);
+    expect(parsed.items).toHaveLength(4);
+    expect(parsed.items.map((item) => item.totalValue).reduce((sum, value) => sum + value, 0)).toBeCloseTo(1972.46, 2);
+    expect(parsed.totalValue).toBeCloseTo(1972.46, 2);
+    expect(danfeFieldSummary(parsed).missing).not.toContain("Itens da NF-e");
+  });
+
   it("o OCR regional preserva posição mesmo quando uma região retorna texto vazio", () => {
     const component = SOURCE("components/DanfeImportDialog.tsx");
     expect(component).toContain("texts.push(text.trim())");
