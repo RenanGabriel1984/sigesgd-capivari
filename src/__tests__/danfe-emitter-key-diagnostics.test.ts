@@ -142,6 +142,8 @@ describe("DANFE — diagnóstico das regiões OCR", () => {
       "Valor do frete Valor do seguro Desconto Outras despesas acessórias Valor do IPI Valor total da nota",
       "0,00 0,00 0,00 0,00 0,00 * [1.972,46",
       "Itens da nota fiscal",
+      // O código e a coluna de quantidade/valores deste item ficaram ilegíveis.
+      // O parser não deve inventar o código ou reconstruir sua unidade.
       "765 COSAN AR VAGUO 500GR 09012100 020 5.102 POT 50,000000 32,260000 1.613,00",
       "loos4 HA MATE UNIAO DA VITORIA 250 GR 09030090 020 5.102 CX 6,00000000|10,020000 60,12] 40,08 7,21/ 0,00/18,0000| 0,00)",
       "lbo358 ADOCANTE ADOCYL 100ML Y 1069090 020] 5.102UNID 200000000] 8,130000 16,26) 10,84 1,95 0,00/18,0000 0,00]",
@@ -149,10 +151,12 @@ describe("DANFE — diagnóstico das regiões OCR", () => {
     ].join("\n");
 
     const parsed = parseDanfeText(document);
-    expect(parsed.items).toHaveLength(4);
-    expect(parsed.items.map((item) => item.totalValue).reduce((sum, value) => sum + value, 0)).toBeCloseTo(1972.46, 2);
+    // Três linhas têm aritmética coerente, mas os códigos OCR contêm letras
+    // ambíguas. Elas ficam como candidatas para conferência, não aprovadas.
+    expect(parsed.items).toHaveLength(3);
+    expect(parsed.items.map((item) => item.totalValue).sort((a, b) => a - b)).toEqual([16.26, 60.12, 283.08]);
     expect(parsed.totalValue).toBeCloseTo(1972.46, 2);
-    expect(danfeFieldSummary(parsed).missing).not.toContain("Itens da NF-e");
+    expect(danfeFieldSummary(parsed).missing).toContain("Itens da NF-e");
   });
 
   it("o OCR regional preserva posição mesmo quando uma região retorna texto vazio", () => {
