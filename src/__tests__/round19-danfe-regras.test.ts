@@ -201,17 +201,26 @@ describe("R19 §3 — regras contra associações incorretas", () => {
     expect(resumo.missing).toContain("Série");
   });
 
-  it("CNPJ do emitente não é extraído da chave como campo independente", () => {
+  it("CNPJ do emitente é derivado da chave somente após validar chave e DV do CNPJ", () => {
     const soChave = parseDanfeText(["CHAVE DE ACESSO", GRUPOS].join("\n"));
-    expect(soChave.emitterCnpj).toBeUndefined();
-    expect(danfeFieldSummary(soChave).missing).toContain("CNPJ emitente");
+    expect(soChave.emitterCnpj).toBe("22.816.315/0001-44");
+    expect(soChave.notes?.emitterCnpj).toMatch(/extraído.*chave de acesso válida/i);
+    expect(danfeFieldSummary(soChave).missing).not.toContain("CNPJ emitente");
 
-    // Com rótulo, o valor é validado contra a chave (e pode divergir).
+    // Com rótulo explícito, o CNPJ continua sendo confrontado com a chave.
     const comRotulo = parseDanfeText(
       ["CHAVE DE ACESSO", GRUPOS, "CNPJ: 22.816.315/0001-44"].join("\n"),
     );
     expect(comRotulo.emitterCnpj).toBe("22.816.315/0001-44");
     expect(comRotulo.notes?.emitterCnpj).toMatch(/confere com o emitente da chave/i);
+
+    // CNPJ explicitamente lido que conflita com a chave não é sobrescrito.
+    const conflito = parseDanfeText(
+      ["IDENTIFICACAO DO EMITENTE", "CNPJ: 44.723.674/0001-90", "CHAVE DE ACESSO", GRUPOS].join("\n"),
+    );
+    expect(conflito.emitterCnpj).toBe("44.723.674/0001-90");
+    expect(conflito.notes?.emitterCnpj).toMatch(/diverge/i);
+    expect(validateDanfeFields(conflito).find((field) => field.campo === "emitterCnpj")?.ok).toBe(false);
   });
 
   it("CNPJ da transportadora nunca vira emitente nem destinatário", () => {
@@ -236,14 +245,14 @@ describe("R19 §3 — regras contra associações incorretas", () => {
     );
     expect(transportadorPrimeiro.receiverCnpj).toBe("44.723.674/0001-90");
     expect(transportadorPrimeiro.transporterCnpj).toBe("38.306.164/0001-14");
-    expect(transportadorPrimeiro.emitterCnpj).toBeUndefined();
+    expect(transportadorPrimeiro.emitterCnpj).toBe("22.816.315/0001-44");
 
     // Único CNPJ rotulado é o do transportador: emitente/destinatário vazios.
     const soTransportador = parseDanfeText(
       ["CHAVE DE ACESSO", GRUPOS, "TRANSPORTADOR", "CNPJ: 38.306.164/0001-14"].join("\n"),
     );
     expect(soTransportador.transporterCnpj).toBe("38.306.164/0001-14");
-    expect(soTransportador.emitterCnpj).toBeUndefined();
+    expect(soTransportador.emitterCnpj).toBe("22.816.315/0001-44");
     expect(soTransportador.receiverCnpj).toBeUndefined();
   });
 
