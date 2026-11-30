@@ -408,52 +408,67 @@ export default function Exit() {
                     <p className="mt-1 text-xs text-muted-foreground">
                       Selecione a estrutura cadastrada para que o consumo seja corretamente atribuído nos relatórios gerenciais. O destino é opcional para retiradas sem vínculo organizacional.
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
-                      <Select
-                        value={secretariaId || "none"}
-                        onValueChange={(value) => {
-                          setSecretariaId(value === "none" ? "" : value);
-                          setDepartamentoId("");
-                          setUnidadeId("");
-                        }}
-                      >
-                        <SelectTrigger><SelectValue placeholder="Secretaria" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">Sem Secretaria</SelectItem>
-                          {secretarias.map((org: any) => (
-                            <SelectItem key={org._id} value={String(org._id)}>{org.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Select
-                        value={departamentoId || "none"}
-                        disabled={!secretariaId}
-                        onValueChange={(value) => {
-                          setDepartamentoId(value === "none" ? "" : value);
-                          setUnidadeId("");
-                        }}
-                      >
-                        <SelectTrigger><SelectValue placeholder="Departamento (opcional)" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">Sem Departamento</SelectItem>
-                          {departamentos.map((org: any) => (
-                            <SelectItem key={org._id} value={String(org._id)}>{org.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Select
-                        value={unidadeId || "none"}
-                        disabled={!secretariaId}
-                        onValueChange={(value) => setUnidadeId(value === "none" ? "" : value)}
-                      >
-                        <SelectTrigger><SelectValue placeholder="Unidade (opcional)" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">Sem Unidade</SelectItem>
-                          {unidades.map((org: any) => (
-                            <SelectItem key={org._id} value={String(org._id)}>{org.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                      <div className="min-w-0 space-y-1 sm:col-span-2">
+                        <Label className="text-xs font-medium text-muted-foreground">Secretaria</Label>
+                        <Select
+                          value={secretariaId || "none"}
+                          onValueChange={(value) => {
+                            setSecretariaId(value === "none" ? "" : value);
+                            setDepartamentoId("");
+                            setUnidadeId("");
+                          }}
+                        >
+                          <SelectTrigger className="w-full min-w-0">
+                            <SelectValue placeholder="Selecione uma Secretaria" className="min-w-0 flex-1 truncate text-left" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">Sem Secretaria</SelectItem>
+                            {secretarias.map((org: any) => (
+                              <SelectItem key={org._id} value={String(org._id)}>{org.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <Label className="text-xs font-medium text-muted-foreground">Departamento (opcional)</Label>
+                        <Select
+                          value={departamentoId || "none"}
+                          disabled={!secretariaId}
+                          onValueChange={(value) => {
+                            setDepartamentoId(value === "none" ? "" : value);
+                            setUnidadeId("");
+                          }}
+                        >
+                          <SelectTrigger className="w-full min-w-0">
+                            <SelectValue placeholder="Selecione um Departamento" className="min-w-0 flex-1 truncate text-left" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">Sem Departamento</SelectItem>
+                            {departamentos.map((org: any) => (
+                              <SelectItem key={org._id} value={String(org._id)}>{org.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <Label className="text-xs font-medium text-muted-foreground">Unidade (opcional)</Label>
+                        <Select
+                          value={unidadeId || "none"}
+                          disabled={!secretariaId}
+                          onValueChange={(value) => setUnidadeId(value === "none" ? "" : value)}
+                        >
+                          <SelectTrigger className="w-full min-w-0">
+                            <SelectValue placeholder="Selecione uma Unidade" className="min-w-0 flex-1 truncate text-left" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">Sem Unidade</SelectItem>
+                            {unidades.map((org: any) => (
+                              <SelectItem key={org._id} value={String(org._id)}>{org.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </div>
                   </div>
 
