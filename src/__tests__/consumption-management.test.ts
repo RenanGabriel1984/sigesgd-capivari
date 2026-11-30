@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   aggregateConsumptionHierarchy,
+  resolveConsumptionOrganizationIds,
   type OrganizationalMovement,
 } from "@/lib/consumption-organization";
 import { getConsumptionPeriod } from "@/lib/consumption-history";
@@ -30,6 +31,34 @@ function movement(overrides: Partial<OrganizationalMovement> = {}): Organization
 }
 
 describe("Consumo gerencial — cruzamento organizacional", () => {
+  it("classifica saída rápida pelos IDs organizacionais gravados no movimento", () => {
+    expect(resolveConsumptionOrganizationIds({
+      secretariaId: "secretaria-rapida",
+      departamentoId: "departamento-rapido",
+      unidadeId: "unidade-rapida",
+    })).toEqual({
+      secretariaId: "secretaria-rapida",
+      departamentoId: "departamento-rapido",
+      unidadeId: "unidade-rapida",
+    });
+  });
+
+  it("mantém a solicitação formal como fonte prioritária quando existir", () => {
+    expect(resolveConsumptionOrganizationIds({
+      secretariaId: "secretaria-movimento",
+      departamentoId: "departamento-movimento",
+      unidadeId: null,
+    }, {
+      secretariaId: "secretaria-solicitacao",
+      departamentoId: null,
+      unidadeId: "unidade-solicitacao",
+    })).toEqual({
+      secretariaId: "secretaria-solicitacao",
+      departamentoId: null,
+      unidadeId: "unidade-solicitacao",
+    });
+  });
+
   it("agrega Secretaria × Departamento × Unidade × Produto sem duplicar saídas", () => {
     const rows = aggregateConsumptionHierarchy([
       movement({ _id: "m1", quantity: 10 }),
@@ -122,6 +151,7 @@ describe("Consumo gerencial — cruzamento organizacional", () => {
     expect(source).toContain('withIndex("by_created_at"');
     expect(source).toContain('allocation.allocationType !== "withdrawal"');
     expect(source).toContain("Math.abs(allocatedQuantity - movement.quantity)");
+    expect(source).toContain("resolveConsumptionOrganizationIds");
     expect(schema).toContain('.index("by_created_at", ["createdAt"])');
   });
 });
