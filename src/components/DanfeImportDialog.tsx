@@ -31,6 +31,7 @@ import {
 
 import type { DanfeParseResult } from "@/lib/danfe-ocr";
 import { reconstructPdfTextLines, extractTextFromPdfStreams } from "@/lib/pdf-text-layer";
+import { configurePdfJsWorker } from "@/lib/pdfjs-worker";
 import {
   APP_VERSION,
   buildDanfeDiagnostic,
@@ -329,15 +330,7 @@ export async function extractPdfTextLayer(
     camadaCaracteres: 0,
     camadaLinhas: 0,
   };
-  const pdfjs = await import("pdfjs-dist");
-  try {
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-      "pdfjs-dist/build/pdf.worker.min.mjs",
-      import.meta.url,
-    ).toString();
-  } catch {
-    // worker configurado pelo bundler — segue para a leitura
-  }
+  const pdfjs = configurePdfJsWorker(await import("pdfjs-dist"));
 
   const data = await f.arrayBuffer();
   // DEFEITO REAL COMPROVADO: o pdf.js TRANSFERE o ArrayBuffer para o worker
@@ -417,15 +410,7 @@ export async function extractPdfTextLayer(
 }
 
 async function rasterizePdfPages(f: File): Promise<HTMLCanvasElement[]> {
-  const pdfjs = await import("pdfjs-dist");
-  try {
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-      "pdfjs-dist/build/pdf.worker.min.mjs",
-      import.meta.url,
-    ).toString();
-  } catch {
-    // worker configurado pelo bundler
-  }
+  const pdfjs = configurePdfJsWorker(await import("pdfjs-dist"));
 
   const data = await f.arrayBuffer();
   const doc = await pdfjs.getDocument({ data }).promise;
