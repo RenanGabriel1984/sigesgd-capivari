@@ -1,4 +1,5 @@
 name: Auditoria operacional do estoque — somente leitura
+# Execução de verificação pontual em 2026-12-01: consulta somente leitura, sem deploy ou gravação.
 
 on:
   push:
