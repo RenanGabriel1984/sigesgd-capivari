@@ -251,9 +251,29 @@ function rotateCanvas(canvas: HTMLCanvasElement, angle: number): HTMLCanvasEleme
   return rotated;
 }
 
+// ── Assets do OCR: CDN ou própria origem ────────────────────────────────────
+// Sem VITE_OCR_ASSETS_BASE o tesseract.js baixa worker, core wasm e o
+// traineddata do português do CDN do jsdelivr. Com a variável definida (por
+// exemplo "/ocr"), os três vêm da própria origem — requisito da hospedagem
+// municipal. scripts/prepare-ocr-assets.mjs gera a pasta de assets.
+const OCR_ASSETS_BASE = (
+  (import.meta.env as Record<string, string | undefined>).VITE_OCR_ASSETS_BASE ?? ""
+)
+  .trim()
+  .replace(/\/+$/, "");
+
 async function runTesseractOcr(canvas: HTMLCanvasElement): Promise<string> {
   const { createWorker } = await import("tesseract.js");
-  const worker = await createWorker("por");
+  // gzip:false porque os arquivos locais são servidos sem compressão própria.
+  const workerOptions = OCR_ASSETS_BASE
+    ? {
+        workerPath: `${OCR_ASSETS_BASE}/worker.min.js`,
+        corePath: OCR_ASSETS_BASE,
+        langPath: OCR_ASSETS_BASE,
+        gzip: false,
+      }
+    : undefined;
+  const worker = await createWorker("por", undefined, workerOptions);
   try {
     const prepared =
       canvas.width < MIN_OCR_WIDTH ? upscaleCanvas(canvas, MIN_OCR_WIDTH) : preprocessForOcr(canvas);

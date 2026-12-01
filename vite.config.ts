@@ -1,4 +1,3 @@
-import { vlyPlugin } from "@vly-ai/integrations";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
@@ -9,7 +8,6 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [
     react(),
-    vlyPlugin(),
     tailwindcss(),
     VitePWA({
       // Preview/desenvolvimento: SEM service worker nenhum. Um SW antigo no
@@ -72,9 +70,8 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
-    // Force a single copy of React across all packages (including vlyPlugin).
-    // Without this, @vly-ai/integrations can resolve its own React copy, which
-    // triggers "Invalid hook call" errors at runtime.
+    // Force a single copy of React across all packages, inclusive as que
+    // dependem dele indiretamente: duas cópias disparam "Invalid hook call".
     dedupe: ["react", "react/jsx-runtime", "react-dom", "react-dom/client"],
   },
   build: {
