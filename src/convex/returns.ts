@@ -46,7 +46,7 @@ export const list = query({
     const returns = await ctx.db.query("returns").order("desc").collect();
     return Promise.all(returns.map(async (r: any) => {
       const product = await ctx.db.get(r.productId);
-      const exit = r.exitMovementId ? await ctx.db.get(r.exitMovementId) : null;
+      const exit: any = r.exitMovementId ? await ctx.db.get(r.exitMovementId) : null;
       let lot: any = r.lotId ? await ctx.db.get(r.lotId) : null;
       let lotReferenceSource: "return_record" | "linked_exit" | null = lot ? "return_record" : null;
       // Compatibilidade: devoluções antigas podem não ter lotId no registro-pai,
