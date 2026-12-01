@@ -61,3 +61,4 @@ sst-env.d.ts
 
 # Assets binários do OCR (gerados por scripts/prepare-ocr-assets.mjs)
 deploy/municipal/ocr/
+/freebuff-sites-build/
