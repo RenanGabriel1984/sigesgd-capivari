@@ -6,7 +6,6 @@ on:
     branches:
       - codex/stock-ledger-integration
     paths:
-      - ".github/workflows/stock-production-readonly-audit.yml"
       - "scripts/stock-operational-readonly-audit.inline.ts"
 
 permissions:
@@ -23,7 +22,7 @@ jobs:
     timeout-minutes: 15
     env:
       TARGET_DEPLOYMENT: savory-sockeye-292
-      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY_SAVORY_SOCKEYE }}
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_MAINTENANCE_KEY_SAVORY_SOCKEYE }}
     steps:
       - name: Checkout da branch auditada sem credenciais persistidas
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -46,16 +45,8 @@ jobs:
             exit 1
           fi
           if [ -z "${CONVEX_DEPLOY_KEY:-}" ]; then
-            echo "enabled=false" >> "${GITHUB_OUTPUT}"
-            {
-              echo "### Auditoria de produção — não executada"
-              echo ""
-              echo "O secret CONVEX_DEPLOY_KEY_SAVORY_SOCKEYE não está configurado no repositório."
-              echo "Nenhuma conexão/consulta foi tentada e nenhum dado foi alterado."
-              echo "Configure uma deploy key restrita a prod:savory-sockeye-292 para habilitar a leitura."
-            } >> "${GITHUB_STEP_SUMMARY}"
-            echo "::notice::Secret de produção ausente; leitura não executada."
-            exit 0
+            echo "::error::CONVEX_MAINTENANCE_KEY_SAVORY_SOCKEYE ausente. Crie uma chave restrita a prod:savory-sockeye-292 com somente deployment:functions:runTestQuery. Nenhuma consulta foi executada."
+            exit 1
           fi
           if [ -n "${CONVEX_DEPLOYMENT:-}" ]; then
             echo "::error::CONVEX_DEPLOYMENT está definida; destino pode ser sobrescrito."
