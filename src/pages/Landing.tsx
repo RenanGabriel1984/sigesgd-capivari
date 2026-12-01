@@ -1,4 +1,5 @@
 import { motion } from "framer-motion";
+import { AppVersion } from "@/components/AppVersion";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -319,8 +320,9 @@ export default function Landing() {
             </div>
           </div>
           <p className="text-sm text-muted-foreground text-center">
-            Sistema de Ordem de Serviço SGGD - Secretaria de Gestão e Governo Digital © 2026
+            Sistema Integrado de Gestão de Estoque SGGD — Secretaria de Gestão e Governo Digital © 2026
           </p>
+          <AppVersion />
         </div>
       </footer>
     </div>

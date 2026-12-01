@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { vlyPlugin } from "@vly-ai/integrations";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -5,8 +7,37 @@ import { VitePWA } from "vite-plugin-pwa";
 import path from "path";
 import { defineConfig } from "vite";
 
+const packageInfo = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { version: string };
+
+function resolveBuildId(): string {
+  const fromEnvironment =
+    process.env.GITHUB_SHA ??
+    process.env.VITE_APP_BUILD ??
+    process.env.SOURCE_VERSION ??
+    process.env.COMMIT_SHA;
+  if (fromEnvironment) return fromEnvironment.slice(0, 7);
+
+  try {
+    return execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "local";
+  }
+}
+
+// Versão e identificador do commit são incorporados ao frontend no build.
+const appBuildId = resolveBuildId();
+
 // https://vite.dev/config/
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(packageInfo.version),
+    __APP_BUILD__: JSON.stringify(appBuildId),
+  },
   plugins: [
     react(),
     vlyPlugin(),
