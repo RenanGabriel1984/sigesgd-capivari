@@ -29,9 +29,12 @@ describe("auditoria do deployment de produção — somente leitura", () => {
     expect(query).not.toMatch(/runMutation|internalMutation|mutation\s*\(/);
   });
 
-  it("não tenta acessar produção quando o secret ainda não foi configurado", () => {
-    expect(workflow).toContain('echo "enabled=false"');
-    expect(workflow).toContain("Secret de produção ausente");
+  it("falha de forma segura antes da consulta quando o secret não existe", () => {
+    expect(workflow).toContain('if [ -z "${CONVEX_DEPLOY_KEY:-}" ]; then');
+    expect(workflow).toContain("CONVEX_MAINTENANCE_KEY_SAVORY_SOCKEYE ausente");
+    expect(workflow).toContain("Nenhuma consulta foi executada.");
+    expect(workflow).toContain('echo "enabled=true"');
     expect(workflow).toContain("steps.target.outputs.enabled == 'true'");
+    expect(workflow).not.toContain('echo "enabled=false"');
   });
 });
