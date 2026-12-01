@@ -1,1 +1,1 @@
-/// <reference types="vite/client" />
+/// <reference types="vite/client" />\n\ndeclare const __APP_VERSION__: string;\ndeclare const __APP_BUILD__: string;\n
