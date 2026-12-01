@@ -1,6 +1,7 @@
 import { useState, useEffect, memo } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
+import { AppVersion } from "@/components/AppVersion";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -594,8 +595,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="flex-1 overflow-auto bg-background/50">
           <div className="h-full page-x-pad page-bot-pad py-4 lg:py-6">
             {children}
-            <footer className="mt-6 border-t border-border/50 pt-3 pb-1 text-center text-[10px] leading-relaxed text-muted-foreground/70">
-              Sistema de Ordem de Serviço SGGD - Secretaria de Gestão e Governo Digital © 2026
+            <footer className="mt-6 border-t border-border/50 pt-3 pb-1 text-center">
+              <p className="text-[10px] leading-relaxed text-muted-foreground/70">
+                Sistema Integrado de Gestão de Estoque SGGD — Secretaria de Gestão e Governo Digital © 2026
+              </p>
+              <AppVersion />
             </footer>
           </div>
         </main>
