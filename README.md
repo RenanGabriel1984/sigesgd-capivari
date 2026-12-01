@@ -1,182 +1,129 @@
 # SIGESGD Capivari
 
-**Sistema Integrado de Gestão da Secretaria de Gestão e Governo Digital — Capivari**
+**Sistema Integrado de Gestão de Estoque — Secretaria de Gestão e Governo Digital**  
+Prefeitura Municipal de Capivari — SP.
 
-Aplicação web responsiva e instalável como PWA para controle interno de estoque, materiais, equipamentos e movimentações da Secretaria de Gestão e Governo Digital da Prefeitura Municipal de Capivari.
+Aplicação web responsiva para gestão integrada de materiais, estoque, lotes, localizações, entradas, saídas, solicitações, devoluções, transferências, inventários, consumo interno e relatórios gerenciais da SGGD.
 
-> ⚠️ **Projeto em desenvolvimento.** Esta versão (v0.3 — Fase 3 Homologada) ainda não está em produção.
-
----
+> **Estado do projeto:** versão funcional em fase de preparação para implantação operacional. A publicação efetiva e a configuração do ambiente devem ser confirmadas no painel Freebuff e no Convex antes da liberação aos usuários.
 
 ## Objetivo
 
-Controlar de forma integrada, rastreável e auditável todo o ciclo de vida dos materiais de TI da Secretaria — desde a entrada no estoque, passando por solicitações, reservas, entregas, até a devolução e inventário físico.
+Manter uma fonte confiável e auditável para o ciclo dos materiais da SGGD, desde o recebimento até a distribuição e o consumo, preservando o histórico das operações e a rastreabilidade por produto, lote, área e local de armazenamento.
 
-O sistema é utilizado tanto em computadores quanto em dispositivos móveis.
-
----
-
-## Stack
+## Tecnologias
 
 | Camada | Tecnologia |
-|--------|-----------|
-| Frontend | React 19, TypeScript, Vite 7, Tailwind CSS v4, shadcn/ui |
-| Backend / Banco | Convex (serverless, real-time) |
-| Autenticação | @convex-dev/auth (credenciais + OTP por e-mail) |
-| Roteamento | React Router v7 |
+|---|---|
+| Frontend | React 19, TypeScript, Vite 7 |
+| Backend e banco | Convex |
+| Autenticação | Convex Auth |
+| Interface | Tailwind CSS 4, Radix UI e componentes do projeto |
+| Roteamento | React Router 7 |
 | Gráficos | Recharts |
-| Animações | Framer Motion |
-| PWA | Manifest + meta tags (Service Worker pendente) |
+| Documentos | XML, PDF, OCR e armazenamento Convex |
 | Testes | Vitest |
-| Pacote | Bun |
+| Gerenciador de pacotes | Bun |
 
----
+## Módulos disponíveis no código principal
 
-## Arquitetura
+- Autenticação, usuários, perfis e permissões (RBAC).
+- Cadastro de produtos, categorias, fornecedores e organizações.
+- Estoque, lotes e locais de armazenamento.
+- Entradas de materiais, itens de entrada e documentos fiscais.
+- Movimentações, saídas, solicitações, reservas e devoluções.
+- Transferências entre locais.
+- Inventário físico e ajustes auditados.
+- Gestão de Água Mineral.
+- Consumo Interno, incluindo Água Mineral, Produtos de Limpeza e Copa e Cozinha.
+- Relatórios, indicadores e exportações.
+- Registros de auditoria.
 
-```
-src/
-├── convex/             # Backend Convex (schema, mutations, queries, auth)
-│   ├── schema.ts       # Schema central do banco
-│   ├── seed.ts         # Dados iniciais (organizações, categorias, etc.)
-│   ├── entries.ts      # Entradas de estoque (multi-item, lotes)
-│   ├── inventory.ts    # Inventário físico
-│   ├── lots.ts         # Consultas de lotes
-│   ├── printers.ts     # Impressoras e compatibilidade de toners
-│   ├── products.ts     # Cadastro de produtos
-│   ├── requests.ts     # Solicitações e ciclo de aprovação
-│   ├── stockMovements.ts # Movimentações e saldo de estoque
-│   ├── storage.ts      # Upload de fotos e documentos
-│   ├── storageLocations.ts # Locais de armazenamento
-│   ├── auditLogs.ts    # Registro de auditoria
-│   ├── dashboard.ts    # Métricas do painel
-│   ├── organizations.ts # Organizações / secretarias
-│   ├── users.ts        # Gestão de usuários
-│   ├── categories.ts   # Categorias de produtos
-│   ├── suppliers.ts    # Fornecedores
-│   └── auth/           # Autenticação (credenciais, OTP, senhas)
-├── pages/              # Páginas do aplicativo
-├── components/         # Componentes React (AppShell, FileUpload, etc.)
-│   └── ui/             # Componentes shadcn/ui
-├── hooks/              # Hooks customizados (use-auth, use-mobile)
-├── types/              # Tipos e constantes compartilhados
-└── __tests__/          # Testes automatizados (Vitest)
-```
+A presença de um módulo no código não substitui o teste operacional no ambiente publicado. A homologação de cada processo deve ser registrada com evidência e sem movimentações fictícias no estoque oficial.
 
-### Modelo de Dados
+## Modelo de estoque e integridade
 
-O estoque é controlado por uma **fonte única de verdade**: a tabela `stock`, com campos `physicalQuantity` e `reservedQuantity`. Disponível = físico − reservado.
+O sistema mantém registros de saldo, lotes, movimentações e localização. As operações devem preservar a coerência entre quantidade física, quantidade reservada, disponibilidade, lotes e locais.
 
-- **Entradas** (`entries` + `entryItems`) → aumentam o saldo físico e geram lotes automaticamente.
-- **Solicitações** (`requests` + `requestItems`) → ao serem aprovadas, reservam estoque.
-- **Entregas** → baixam estoque físico e liberam reserva.
-- **Cancelamentos** → liberam reserva quando aprovado; não permitem cancelamento após entrega.
-- **Inventário** (`inventories` + `inventoryCounts`) → compara estoque do sistema com contagem física e gera ajustes auditados.
-- **Movimentações** (`stockMovements`) → histórico imutável de todas as alterações de saldo.
+**Regras para operação segura:**
 
----
+- Não editar diretamente registros de estoque no banco.
+- Não executar rotinas de carga inicial, seed, reset ou migração em produção sem plano aprovado, backup verificado e autorização expressa.
+- Registrar entradas, saídas, devoluções e transferências pelos fluxos próprios do aplicativo.
+- Investigar divergências com os registros de auditoria antes de corrigir dados.
+- Não usar ambiente histórico/desenvolvimento como substituto do banco de produção.
 
-## Módulos
+## Ambientes
 
-| Módulo | Status | Descrição |
-|--------|--------|-----------|
-| Autenticação | ✅ Implementado | Credenciais + OTP por e-mail, RBAC (admin, stock_manager, director, secretary, technician) |
-| Cadastro de Produtos | ✅ Implementado | CRUD completo, categorias, fornecedores, compatibilidade com impressoras |
-| Estoque | ✅ Implementado | Saldo físico/reservado, fonte única, proteção contra negativo |
-| Entradas | ✅ Implementado | Entradas multi-item, origem, NF, AF, fornecedor, fotos, documentos, lotes automáticos |
-| Lotes | ✅ Implementado | Geração automática (LOT-YYYY-NNNNNN), rastreabilidade por entrada |
-| Solicitações | ✅ Implementado | Fluxo completo: criar → aprovar → entregar → cancelar, com reserva automática |
-| Entrega com Assinatura | ✅ Implementado | Termo de entrega digital com validação por senha |
-| Logística Reversa (Toners) | ✅ Implementado | Checkbox de coleta de toner vazio na entrega |
-| Impressoras / GOMAQ | ✅ Implementado | Cadastro de impressoras, matriz de compatibilidade toner↔impressão |
-| Locais de Armazenamento | ✅ Implementado | Cadastro de locais físicos para lotes |
-| Inventário | ✅ Implementado | Fluxo: draft → counting → review → closed, com ajustes automáticos auditados |
-| Upload de Fotos/Documentos | ✅ Implementado | Convex Storage, upload real, preview, câmera mobile |
-| Relatórios | ✅ Implementado | Métricas gerais, consumo de toners, movimentações |
-| Painel (Dashboard) | ✅ Implementado | Indicadores, alertas, evolução mensal |
-| Auditoria | ✅ Implementado | Registro completo de todas as operações sensíveis |
-| PWA | ⚠️ Parcial | Manifest + meta tags; Service Worker real pendente |
+O projeto utiliza GitHub para versionamento, Freebuff para hospedagem da aplicação e Convex para backend e banco de dados.
 
----
+A configuração do frontend deve apontar para o deployment Convex de produção aprovado pela administração do sistema. O deployment histórico/desenvolvimento deve permanecer separado e não deve ser configurado como backend da aplicação oficial.
 
-## Pré-requisitos
+Não registrar neste arquivo URLs privadas, tokens, senhas, chaves ou valores de variáveis de ambiente.
 
-- [Bun](https://bun.sh/) (gerenciador de pacotes)
-- Conta no [Convex](https://convex.dev/) (backend e banco de dados)
+## Pré-requisitos de desenvolvimento
 
----
+- Bun (versão compatível com o workflow de CI).
+- Acesso autorizado ao repositório GitHub.
+- Acesso ao projeto Convex de desenvolvimento.
 
-## Desenvolvimento
+## Desenvolvimento local
 
 ```bash
-# Instalar dependências
-bun install
-
-# Iniciar o backend Convex
-bun convex dev
-
-# Em outro terminal, iniciar o frontend
+bun install --frozen-lockfile
 bun dev
 ```
 
-O aplicativo estará disponível em `http://localhost:5173`.
-
----
-
-## Build
+Para iniciar ou alterar um backend Convex local/de desenvolvimento, use somente o deployment explicitamente destinado a desenvolvimento:
 
 ```bash
-# Build de produção (TypeScript + Vite)
+bun convex dev
+```
+
+Não execute comandos de deploy do Convex contra produção como parte de testes locais.
+
+## Validação técnica
+
+```bash
+# Testes automatizados
+bun run test
+
+# TypeScript e build de produção
 bun run build
 
-# Pré-visualização do build
-bun preview
+# Análise estática
+bun run lint
 ```
 
----
+O workflow de qualidade executa instalação com lockfile congelado, testes e build. O resultado deve ser verificado na execução correspondente ao commit candidato à implantação.
 
-## Testes
+## Variáveis de ambiente
 
-```bash
-# Executar todos os testes
-bun vitest run
+| Variável | Finalidade |
+|---|---|
+| `VITE_CONVEX_URL` | URL pública do deployment Convex utilizado pelo frontend |
+| `CONVEX_DEPLOYMENT` | Identificação do deployment Convex em comandos de desenvolvimento/implantação |
+| `CONVEX_SITE_URL` | URL do site Convex usada pelos fluxos de autenticação |
 
-# Executar em modo observação
-bun vitest
-```
+Os valores devem ser configurados nos ambientes próprios do Freebuff/Convex. Nunca incluir segredos em commits, issues, logs ou documentação pública. Arquivos `.env` e `.env.local` não devem ser versionados.
 
----
+## Checklist de implantação
 
-## Variáveis de Ambiente
+A liberação operacional deve ocorrer somente depois de registrar:
 
-| Variável | Descrição |
-|----------|-----------|
-| `VITE_CONVEX_URL` | URL do deployment Convex (cliente) |
-| `CONVEX_DEPLOYMENT` | Deployment do Convex (backend) |
-| `CONVEX_SITE_URL` | URL do site para autenticação |
+1. **Código:** commit candidato identificado; PRs relevantes revisadas; CI, testes, TypeScript e build aprovados.
+2. **Backend:** confirmação de que o Freebuff oficial usa a URL Convex de produção correta, sem apontar para ambiente histórico ou de desenvolvimento.
+3. **Dados:** backup recente e verificável; conferência somente leitura dos dados de produção; nenhuma carga, migração ou reset não autorizado.
+4. **Acesso:** login administrativo testado; usuários e perfis conferidos; contas sem autorização sem acesso.
+5. **Aplicação publicada:** domínio oficial abrindo a versão candidata; navegação, menus, autenticação e operações essenciais verificadas no ambiente publicado.
+6. **Operação assistida:** primeiros lançamentos reais acompanhados e conferidos; procedimento de suporte e registro de incidentes definido.
 
-> ⚠️ **Nunca commite arquivos `.env` ou `.env.local`.** O `.gitignore` já os exclui.
+O checklist é um controle de liberação, não uma declaração automática de que todos os itens já foram executados. Registre data, responsável, commit e evidências de cada verificação.
 
----
+## Política de mudanças após a implantação
 
-## Situação Atual
+Depois da liberação, evitar refatorações e funcionalidades não solicitadas. Alterações devem responder a defeito reproduzível, requisito administrativo ou necessidade operacional demonstrada. Toda alteração deve passar por revisão, testes e plano de reversão. Mudanças de dados de produção exigem autorização e backup verificado.
 
-**Versão:** v0.3 — Fase 3 Homologada
+## Licença e propriedade
 
-| Fase | Status |
-|------|--------|
-| Fase 0 | ✅ Fundação (schema, auth, CRUD básico) |
-| Fase 0.5 | ✅ Auditoria técnica |
-| Fase 0.6 | ✅ Estabilização do núcleo de estoque |
-| Fase 3 | ✅ Estoque real, entradas, lotes, fotos, inventário |
-| Fase 4 | 🔜 Pendente |
-
----
-
-## Licença
-
-Projeto interno da Prefeitura Municipal de Capivari — Secretaria de Gestão e Governo Digital.
-
----
-
-*Desenvolvido com Convex, React e TypeScript.*
+Sistema interno da Prefeitura Municipal de Capivari — Secretaria de Gestão e Governo Digital.
