@@ -270,6 +270,19 @@ const entriesDetails = entries.map((entry) => {
     itemDetails,
   };
 }).sort((a, b) => String(a.entryNumber).localeCompare(String(b.entryNumber), "pt-BR"));
+const entryDocumentLinks = await Promise.all(entries.map(async (entry) => ({
+  entryNumber: entry.entryNumber ?? null,
+  invoiceNumber: entry.invoiceNumber ?? null,
+  accessKey: entry.accessKey ?? null,
+  series: entry.series ?? null,
+  invoiceDate: entry.invoiceDate ?? null,
+  totalValue: entry.totalValue ?? null,
+  importedFromXml: entry.importedFromXml ?? false,
+  xmlStorageId: entry.xmlStorageId ?? null,
+  danfeStorageId: entry.documentStorageId ?? null,
+  xmlUrl: entry.xmlStorageId ? await ctx.storage.getUrl(entry.xmlStorageId) : null,
+  danfeUrl: entry.documentStorageId ? await ctx.storage.getUrl(entry.documentStorageId) : null,
+})));
 const entriesWithoutAreaDetails = entries
   .filter((entry) => !entry.areaId)
   .map((entry) => {
@@ -411,6 +424,7 @@ return {
   movementAllocationCoverageByType,
   entriesWithoutAreaDetails,
   entriesDetails,
+  entryDocumentLinks,
   returnsDetails,
   schemaAvailability: {
     lotLocationBalances: lotLocationBalancesAvailable,
