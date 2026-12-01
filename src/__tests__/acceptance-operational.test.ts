@@ -13,7 +13,9 @@ const VITE = readFileSync("vite.config.ts", "utf-8");
 
 describe("A–T: configuração PWA / Service Worker (item T)", () => {
   it("T) NÃO existe runtimeCaching para *.convex.cloud no Service Worker", () => {
-    expect(VITE).not.toMatch(/runtimeCaching\s*:/);
+    // Comentários não devem simular uma propriedade de configuração.
+    const executableConfig = VITE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(executableConfig).not.toMatch(/runtimeCaching\s*:/);
     expect(VITE).not.toContain('"convex-api-cache"');
     expect(VITE).not.toContain("convex-api-cache:");
   });
@@ -23,8 +25,10 @@ describe("A–T: configuração PWA / Service Worker (item T)", () => {
     expect(VITE).toContain("cleanupOutdatedCaches: true");
   });
 
-  it("T) precache cobre apenas assets estáticos (sem URLs dinâmicas de dados)", () => {
-    expect(VITE).toContain('globPatterns: ["**/*.{js,css,html,ico,svg,png,woff2}"]');
+  it("T) precache contém somente assets estáticos e não fixa index.html no app shell", () => {
+    expect(VITE).toContain('globPatterns: ["**/*.{js,css,ico,svg,png,woff2}"]');
+    expect(VITE).toContain("navigateFallback: undefined");
+    expect(VITE).not.toContain('globPatterns: ["**/*.{js,css,html,');
   });
 });
 
