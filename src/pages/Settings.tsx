@@ -3,6 +3,7 @@ import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { AppShell } from "@/components/AppShell";
+import { AppVersion } from "@/components/AppVersion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -157,10 +158,20 @@ export default function Settings() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-2 text-sm text-muted-foreground">
-              <p><strong>Gestão de Estoque SGGD</strong> — Sistema Integrado de Gestão</p>
-              <p>Secretaria de Gestão e Governo Digital — Prefeitura Municipal de Capivari</p>
-              <p className="text-xs">Configurações adicionais serão disponibilizadas nas próximas versões do sistema.</p>
+            <div className="space-y-3 text-sm text-muted-foreground">
+              <div>
+                <p className="font-medium text-foreground">Gestão de Estoque SGGD</p>
+                <p>Secretaria de Gestão e Governo Digital — Prefeitura Municipal de Capivari</p>
+              </div>
+              <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
+                <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Versão instalada
+                </p>
+                <AppVersion />
+                <p className="mt-1 text-xs">
+                  Identificação da versão do aplicativo e do build disponibilizado neste ambiente.
+                </p>
+              </div>
             </div>
           </CardContent>
         </Card>
