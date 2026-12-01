@@ -12,6 +12,14 @@ export default defineConfig({
     vlyPlugin(),
     tailwindcss(),
     VitePWA({
+      // Preview/desenvolvimento: SEM service worker. Um SW antigo no navegador
+      // servia o app shell precacheado (index.html + bundle velho) e ignorava o
+      // deploy novo. No preview o HTML vem sempre da rede; o sw.js publicado é
+      // o autodestrutivo de public/sw.js, que remove a versão antiga dos
+      // clientes. Produção segue com o PWA habilitado.
+      disable:
+        String(process.env.VITE_APP_ENV ?? "").trim().toLowerCase() === "development" ||
+        String(process.env.VITE_APP_ENV ?? "").trim().toLowerCase() === "desenvolvimento",
       // autoUpdate: a nova versão do service worker assume imediatamente
       // (skipWaiting + clientsClaim) e o cache desatualizado é apagado —
       // nenhuma versão antiga do app fica presa apresentando dados antigos.
