@@ -90,7 +90,7 @@ jobs:
           # --push, deploy, mutation ou action: apenas convex run --inline-query.
           bunx convex run --inline-query "$(cat "${query}")" > "${report}"
           node --input-type=module <<'NODE'
-          import { readFileSync, appendFileSync } from "node:fs";
+          import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
           const path = process.env.RUNNER_TEMP + "/stock-operational-readonly-audit-production.json";
           const raw = readFileSync(path, "utf8");
           const start = raw.indexOf("{");
@@ -100,6 +100,35 @@ jobs:
           if (report.readOnly !== true || report.deploymentRequested !== process.env.TARGET_DEPLOYMENT) {
             throw new Error("O destino/contrato read-only não foi confirmado.");
           }
+          // Os links assinados são gerados pelo Convex na consulta read-only.
+          // O runner baixa os arquivos diretamente, sem acesso de escrita ao backend.
+          const targetEntry = report.entryDocumentLinks.find((entry) => entry.invoiceNumber === "372043");
+          if (!targetEntry?.xmlUrl || !targetEntry?.danfeUrl) {
+            throw new Error("XML ou DANFE da NF 372043 não possui URL de leitura.");
+          }
+          const xmlResponse = await fetch(targetEntry.xmlUrl);
+          if (!xmlResponse.ok) throw new Error("Falha ao baixar XML arquivado: HTTP " + xmlResponse.status);
+          const xmlText = await xmlResponse.text();
+          if (!xmlText.trim().startsWith("<")) throw new Error("O arquivo XML recuperado não contém XML textual válido.");
+          const danfeResponse = await fetch(targetEntry.danfeUrl);
+          if (!danfeResponse.ok) throw new Error("Falha ao baixar DANFE arquivado: HTTP " + danfeResponse.status);
+          const danfeBuffer = Buffer.from(await danfeResponse.arrayBuffer());
+          if (danfeBuffer.length < 5 || danfeBuffer.subarray(0, 5).toString("ascii") !== "%PDF-") {
+            throw new Error("O arquivo recuperado para DANFE não possui assinatura PDF.");
+          }
+          if (danfeBuffer.length > 5 * 1024 * 1024) {
+            throw new Error("DANFE excede o limite de 5 MiB para o artefato de auditoria.");
+          }
+          report.entryDocumentContents = [{
+            entryNumber: targetEntry.entryNumber,
+            invoiceNumber: targetEntry.invoiceNumber,
+            xmlText,
+            xmlSizeBytes: Buffer.byteLength(xmlText, "utf8"),
+            danfeBase64: danfeBuffer.toString("base64"),
+            danfeSizeBytes: danfeBuffer.length,
+            danfeMimeType: danfeResponse.headers.get("content-type"),
+          }];
+          writeFileSync(path, JSON.stringify(report));
           const flagged = report.products.filter((product) => product.flags.length > 0);
           const lines = [
             "### Auditoria operacional de produção — somente leitura",
