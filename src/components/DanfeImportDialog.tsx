@@ -79,6 +79,10 @@ const MIN_OCR_WIDTH = 1200;
 const MAX_PDF_PAGES = 3;
 
 function isDevEnvironment(): boolean {
+  // Build de desenvolvimento/preview: VITE_APP_ENV explícito (o Vite define
+  // import.meta.env.DEV=false em qualquer build, inclusive no preview).
+  const explicit = String(import.meta.env?.VITE_APP_ENV ?? "").trim().toLowerCase();
+  if (["development", "desenvolvimento", "dev"].includes(explicit)) return true;
   return Boolean(import.meta.env?.DEV);
 }
 
@@ -88,10 +92,11 @@ function isDevEnvironment(): boolean {
  * modo do Vite. Nenhum segredo é lido — apenas rótulos.
  */
 function environmentLabel(): "desenvolvimento" | "homologacao" | "producao" {
-  const explicit = String(import.meta.env?.VITE_APP_ENV ?? "").toLowerCase();
+  const explicit = String(import.meta.env?.VITE_APP_ENV ?? "").trim().toLowerCase();
   if (["homolog", "homologacao", "homologation", "staging", "preview"].includes(explicit)) {
     return "homologacao";
   }
+  if (["development", "desenvolvimento", "dev"].includes(explicit)) return "desenvolvimento";
   if (["production", "producao", "prod"].includes(explicit)) return "producao";
   return import.meta.env?.DEV ? "desenvolvimento" : "producao";
 }

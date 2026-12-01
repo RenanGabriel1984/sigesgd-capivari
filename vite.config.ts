@@ -42,9 +42,18 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,svg,png,woff2}"],
-        navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//, /^\/auth\//],
+        // O index.html NÃO entra no precache e não há navigateFallback: era
+        // exatamente esse par que mantinha o app shell antigo preso no service
+        // worker e servia o bundle velho mesmo depois do deploy. Sem eles, toda
+        // navegação vai à rede e recebe o index.html/bundles novos.
+        globPatterns: ["**/*.{js,css,ico,svg,png,woff2}"],
+        // Undefined explícito: o vite-plugin-pwa aplica navigateFallback
+        // "index.html" por padrão, o que recriaria a rota de navegação para um
+        // HTML que já não está no precache.
+        navigateFallback: undefined,
+        // /sw-update.js força a atualização nas janelas que ainda estão sob um
+        // service worker antigo (ver public/sw-update.js).
+        importScripts: ["/sw-update.js"],
         // IMPORTANTE: nenhum runtimeCaching. Dados de produtos, estoque,
         // organizações, solicitações, movimentações, entradas, lotes e
         // usuários (Convex) NUNCA passam pelo cache do service worker —
