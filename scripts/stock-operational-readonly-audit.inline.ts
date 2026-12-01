@@ -223,6 +223,45 @@ for (const movement of movements) {
 }
 const productsById = new Map(products.map((product) => [String(product._id), product]));
 const locationsById = new Map(locations.map((location) => [String(location._id), location]));
+
+ // Detalhamento documental de TODAS as entradas confirmadas/registradas.
+ // Mantém os documentos originais e acrescenta nomes resolvidos para conferência,
+ // sem modificar qualquer registro do backend.
+const entriesDetails = entries.map((entry) => {
+  const items = entryItems.filter((item) => String(item.entryId) === String(entry._id));
+  const itemDetails = items.map((item) => {
+    const product = productsById.get(String(item.productId));
+    const lotRef = item.lotId ? String(item.lotId) : null;
+    const lot = lotRef ? lotById.get(lotRef) ?? lotByNumber.get(lotRef) : null;
+    const area = lot?.areaId ? areaById.get(String(lot.areaId)) : null;
+    const location = item.locationId ? locationsById.get(String(item.locationId)) : null;
+    return {
+      sourceRecord: item,
+      productName: product?.name ?? "Produto inexistente",
+      lotNumber: lot?.lotNumber ?? "Lote não resolvido",
+      areaName: area?.name ?? (lot?.areaId ? "Área inexistente" : "Sem área no lote"),
+      locationName: location?.name ?? (item.locationId ? "Armário inexistente" : "Sem armário no item"),
+      quantity: item.quantity ?? null,
+    };
+  });
+  const entryArea = entry.areaId ? areaById.get(String(entry.areaId)) : null;
+  const entryLocation = entry.locationId ? locationsById.get(String(entry.locationId)) : null;
+  return {
+    sourceHeader: entry,
+    entryNumber: entry.entryNumber ?? null,
+    invoiceNumber: entry.invoiceNumber ?? null,
+    status: entry.status ?? null,
+    originType: entry.originType ?? null,
+    materialType: entry.materialType ?? null,
+    receivedAt: entry.receivedAt ?? null,
+    areaName: entryArea?.name ?? (entry.areaId ? "Área inexistente" : null),
+    locationName: entryLocation?.name ?? (entry.locationId ? "Armário inexistente" : null),
+    itemCount: items.length,
+    totalQuantity: items.reduce((total, item) => total + Number(item.quantity ?? 0), 0),
+    itemsWithoutLot: itemDetails.filter((item) => item.lotNumber === "Lote não resolvido").length,
+    itemDetails,
+  };
+}).sort((a, b) => String(a.entryNumber).localeCompare(String(b.entryNumber), "pt-BR"));
 const entriesWithoutAreaDetails = entries
   .filter((entry) => !entry.areaId)
   .map((entry) => {
@@ -363,6 +402,7 @@ return {
   },
   movementAllocationCoverageByType,
   entriesWithoutAreaDetails,
+  entriesDetails,
   returnsDetails,
   schemaAvailability: {
     lotLocationBalances: lotLocationBalancesAvailable,
