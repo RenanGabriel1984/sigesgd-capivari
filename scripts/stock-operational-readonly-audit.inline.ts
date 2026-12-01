@@ -263,6 +263,7 @@ const entriesDetails = entries.map((entry) => {
     locationName: entryLocation?.name ?? (entry.locationId ? "Armário inexistente" : null),
     supplierName: supplier?.tradeName ?? supplier?.legalName ?? null,
     supplierLegalName: supplier?.legalName ?? null,
+    supplierCnpj: supplier?.cnpj ?? null,
     supplierActive: supplier?.active ?? null,
     itemCount: items.length,
     totalQuantity: items.reduce((total, item) => total + Number(item.quantity ?? 0), 0),
