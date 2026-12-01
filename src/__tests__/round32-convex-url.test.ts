@@ -14,6 +14,7 @@ import {
   convexHost,
   isDevelopmentEnv,
   isHomologacaoEnv,
+  isMunicipalEnv,
   resolveConvexUrl,
 } from "@/lib/convex-url";
 
@@ -47,6 +48,10 @@ describe("R33 — roteamento dos ambientes", () => {
     expect(resolveConvexUrl({ VITE_APP_ENV: "development" })).toBe(
       DEVELOPMENT_CONVEX_URL,
     );
+    expect(resolveConvexUrl({ VITE_APP_ENV: "preview" })).toBe(
+      DEVELOPMENT_CONVEX_URL,
+    );
+    expect(isDevelopmentEnv({ VITE_APP_ENV: "preview" })).toBe(true);
     expect(isDevelopmentEnv({ DEV: true })).toBe(true);
   });
 
@@ -63,6 +68,15 @@ describe("R33 — roteamento dos ambientes", () => {
         VITE_CONVEX_URL: OFFICIAL_CONVEX_URL,
       }),
     ).toThrow(/produção/i);
+  });
+});
+
+describe("R34 — bloqueio seguro da futura hospedagem municipal", () => {
+  it("reconhece o ambiente municipal e impede fallback para o Convex oficial", () => {
+    expect(isMunicipalEnv({ VITE_APP_ENV: " MUNICIPAL " })).toBe(true);
+    expect(() => resolveConvexUrl({ VITE_APP_ENV: "municipal" })).toThrow(
+      /API e o backend próprios.*ainda não foram implementados/i,
+    );
   });
 });
 

@@ -144,19 +144,24 @@ describe("DANFE — diagnóstico das regiões OCR", () => {
       "Itens da nota fiscal",
       // O código e a coluna de quantidade/valores deste item ficaram ilegíveis.
       // O parser não deve inventar o código ou reconstruir sua unidade.
-      "765 COSAN AR VAGUO 500GR 09012100 020 5.102 POT 50,000000 32,260000 1.613,00",
+      // O nome confirmado do produto é "Café Tradicional Váculo 500gr Odebrechit".
+      "765 Cafe Tradicional Vaco 500GR 09012100 020 5.102 POT 50,000000 32,260000 1.613,00",
       "loos4 HA MATE UNIAO DA VITORIA 250 GR 09030090 020 5.102 CX 6,00000000|10,020000 60,12] 40,08 7,21/ 0,00/18,0000| 0,00)",
       "lbo358 ADOCANTE ADOCYL 100ML Y 1069090 020] 5.102UNID 200000000] 8,130000 16,26) 10,84 1,95 0,00/18,0000 0,00]",
       "lo266 ACUCAR CRISTAL 5KG - SOLIMAR 17019900 020 5.103 PC 12,000D000023,59000 O 283,08 110,09 19,82 0,00 18,0000 0,00",
     ].join("\n");
 
     const parsed = parseDanfeText(document);
-    // Três linhas têm aritmética coerente, mas os códigos OCR contêm letras
-    // ambíguas. Elas ficam como candidatas para conferência, não aprovadas.
-    expect(parsed.items).toHaveLength(3);
-    expect(parsed.items.map((item) => item.totalValue).sort((a, b) => a - b)).toEqual([16.26, 60.12, 283.08]);
+    // As QUATRO linhas reais são reconhecidas. O primeiro item (código "765",
+    // sem número de item) passa a ser lido com a unidade/quantidade/valores
+    // impressos e continua candidato para conferência.
+    expect(parsed.items).toHaveLength(4);
+    expect(parsed.items.map((item) => item.totalValue).sort((a, b) => a - b)).toEqual([
+      16.26, 60.12, 283.08, 1613,
+    ]);
+    expect(parsed.items.reduce((sum, item) => sum + item.totalValue, 0)).toBeCloseTo(1972.46, 2);
     expect(parsed.totalValue).toBeCloseTo(1972.46, 2);
-    expect(danfeFieldSummary(parsed).missing).toContain("Itens da NF-e");
+    expect(danfeFieldSummary(parsed).missing).not.toContain("Itens da NF-e");
   });
 
   it("o OCR regional preserva posição mesmo quando uma região retorna texto vazio", () => {

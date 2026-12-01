@@ -537,6 +537,9 @@ function EntriesPage() {
         quantity: item.quantity,
         unitValue: item.unitValue,
         totalValue: item.totalValue,
+        rawLine: item.rawLine,
+        needsReview: item.needsReview,
+        reviewNotes: item.reviewNotes,
       })),
     };
     setNfe(parsedNfe);

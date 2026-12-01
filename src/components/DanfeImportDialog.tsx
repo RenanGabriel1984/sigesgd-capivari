@@ -31,6 +31,7 @@ import {
 
 import type { DanfeParseResult } from "@/lib/danfe-ocr";
 import { reconstructPdfTextLines, extractTextFromPdfStreams } from "@/lib/pdf-text-layer";
+import { configurePdfJsWorker } from "@/lib/pdfjs-worker";
 import {
   APP_VERSION,
   buildDanfeDiagnostic,
@@ -49,7 +50,7 @@ import {
   danfeFieldSummary,
   danfeFieldWarnings,
   hasUsableTextLayer,
-  mergeDanfeTexts,
+  mergeDanfeSources,
   parseDanfeText,
   validateAccessKey44,
 } from "@/lib/danfe-ocr";
@@ -78,6 +79,10 @@ const MIN_OCR_WIDTH = 1200;
 const MAX_PDF_PAGES = 3;
 
 function isDevEnvironment(): boolean {
+  // Build de desenvolvimento/preview: VITE_APP_ENV explícito (o Vite define
+  // import.meta.env.DEV=false em qualquer build, inclusive no preview).
+  const explicit = String(import.meta.env?.VITE_APP_ENV ?? "").trim().toLowerCase();
+  if (["development", "desenvolvimento", "dev", "preview", "preview-deployment"].includes(explicit)) return true;
   return Boolean(import.meta.env?.DEV);
 }
 
@@ -87,9 +92,12 @@ function isDevEnvironment(): boolean {
  * modo do Vite. Nenhum segredo é lido — apenas rótulos.
  */
 function environmentLabel(): "desenvolvimento" | "homologacao" | "producao" {
-  const explicit = String(import.meta.env?.VITE_APP_ENV ?? "").toLowerCase();
-  if (["homolog", "homologacao", "homologation", "staging", "preview"].includes(explicit)) {
+  const explicit = String(import.meta.env?.VITE_APP_ENV ?? "").trim().toLowerCase();
+  if (["homolog", "homologacao", "homologation", "staging"].includes(explicit)) {
     return "homologacao";
+  }
+  if (["development", "desenvolvimento", "dev", "preview", "preview-deployment"].includes(explicit)) {
+    return "desenvolvimento";
   }
   if (["production", "producao", "prod"].includes(explicit)) return "producao";
   return import.meta.env?.DEV ? "desenvolvimento" : "producao";
@@ -245,9 +253,29 @@ function rotateCanvas(canvas: HTMLCanvasElement, angle: number): HTMLCanvasEleme
   return rotated;
 }
 
+// ── Assets do OCR: CDN ou própria origem ────────────────────────────────────
+// Sem VITE_OCR_ASSETS_BASE o tesseract.js baixa worker, core wasm e o
+// traineddata do português do CDN do jsdelivr. Com a variável definida (por
+// exemplo "/ocr"), os três vêm da própria origem — requisito da hospedagem
+// municipal. scripts/prepare-ocr-assets.mjs gera a pasta de assets.
+const OCR_ASSETS_BASE = (
+  (import.meta.env as Record<string, string | undefined>).VITE_OCR_ASSETS_BASE ?? ""
+)
+  .trim()
+  .replace(/\/+$/, "");
+
 async function runTesseractOcr(canvas: HTMLCanvasElement): Promise<string> {
   const { createWorker } = await import("tesseract.js");
-  const worker = await createWorker("por");
+  // gzip:false porque os arquivos locais são servidos sem compressão própria.
+  const workerOptions = OCR_ASSETS_BASE
+    ? {
+        workerPath: `${OCR_ASSETS_BASE}/worker.min.js`,
+        corePath: OCR_ASSETS_BASE,
+        langPath: OCR_ASSETS_BASE,
+        gzip: false,
+      }
+    : undefined;
+  const worker = await createWorker("por", undefined, workerOptions);
   try {
     const prepared =
       canvas.width < MIN_OCR_WIDTH ? upscaleCanvas(canvas, MIN_OCR_WIDTH) : preprocessForOcr(canvas);
@@ -329,15 +357,7 @@ export async function extractPdfTextLayer(
     camadaCaracteres: 0,
     camadaLinhas: 0,
   };
-  const pdfjs = await import("pdfjs-dist");
-  try {
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-      "pdfjs-dist/build/pdf.worker.min.mjs",
-      import.meta.url,
-    ).toString();
-  } catch {
-    // worker configurado pelo bundler — segue para a leitura
-  }
+  const pdfjs = configurePdfJsWorker(await import("pdfjs-dist"));
 
   const data = await f.arrayBuffer();
   // DEFEITO REAL COMPROVADO: o pdf.js TRANSFERE o ArrayBuffer para o worker
@@ -417,15 +437,7 @@ export async function extractPdfTextLayer(
 }
 
 async function rasterizePdfPages(f: File): Promise<HTMLCanvasElement[]> {
-  const pdfjs = await import("pdfjs-dist");
-  try {
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-      "pdfjs-dist/build/pdf.worker.min.mjs",
-      import.meta.url,
-    ).toString();
-  } catch {
-    // worker configurado pelo bundler
-  }
+  const pdfjs = configurePdfJsWorker(await import("pdfjs-dist"));
 
   const data = await f.arrayBuffer();
   const doc = await pdfjs.getDocument({ data }).promise;
@@ -618,8 +630,18 @@ export async function readDanfeFile(
       }
     }
 
-    mergedOcr = mergeDanfeTexts(hasLayer && !layerMissingCore ? rawText : pageOcrText, regionTexts);
-    parsedOcr = parseDanfeText(mergedOcr);
+    // A combinação preserva a FONTE de cada linha: a deduplicação de itens
+    // entre página e regiões (códigos com caracteres trocados pelo OCR) só
+    // pode descartar o que veio de outra fonte — nunca dois itens legítimos da
+    // mesma leitura.
+    const sourcedOcr = mergeDanfeSources(
+      hasLayer && !layerMissingCore ? rawText : pageOcrText,
+      regionTexts,
+    );
+    mergedOcr = sourcedOcr.merged;
+    parsedOcr = parseDanfeText(mergedOcr, {
+      lineSources: sourcedOcr.lines.map((line) => line.source),
+    });
     comparisonBetter = isDanfeParseBetter(parsedOcr, parsedLayer);
     final = comparisonBetter ? parsedOcr : parsedLayer;
     escolhido = final === parsedOcr ? "ocr" : "camada";

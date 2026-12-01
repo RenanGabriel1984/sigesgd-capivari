@@ -1,8 +1,10 @@
-import '@vly-ai/integrations';
+// A integração @vly-ai/integrations foi removida do build: ela injetava
+// html2canvas-pro como <script> remoto (cdn.jsdelivr.net) em toda página e
+// trazia a barra de inspeção da plataforma. Para hospedagem municipal nada
+// disso é necessário nem desejável (ver docs/HOSPEDAGEM-MUNICIPAL.md).
 import { Toaster } from "@/components/ui/sonner";
 import { RequireAuth } from "@/components/RequireAuth";
 import { RequirePermission } from "@/components/RequirePermission";
-import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { ConvexReactClient } from "convex/react";
 import React, { StrictMode, useEffect, lazy, Suspense } from "react";
@@ -62,16 +64,6 @@ function RouteLoading() {
   );
 }
 
-class ToolbarErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  { hasError: boolean }
-> {
-  state = { hasError: false };
-  static getDerivedStateFromError() { return { hasError: true }; }
-  componentDidCatch(err: Error) { console.warn("[VlyToolbar] Caught error:", err.message); }
-  render() { return this.state.hasError ? null : this.props.children; }
-}
-
 class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },
   { hasError: boolean; message: string; stack: string }
@@ -119,9 +111,6 @@ function RouteSyncer() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <RootErrorBoundary>
-      <ToolbarErrorBoundary>
-        <VlyToolbar />
-      </ToolbarErrorBoundary>
       <ConvexAuthProvider client={convex}>
         <BrowserRouter>
           <RouteSyncer />

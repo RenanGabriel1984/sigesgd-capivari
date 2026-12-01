@@ -242,6 +242,27 @@ export function NfeReviewTable({
                   {review.item.description || "Sem descrição identificada"}
                 </p>
 
+                {/* Item recuperado de OCR corrompido continua PENDENTE: o
+                    operador vê o motivo e o texto exato que o documento
+                    produziu antes de confirmar. */}
+                {review.item.needsReview && (
+                  <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900">
+                    <p className="font-semibold uppercase">Campos a conferir</p>
+                    {(review.item.reviewNotes ?? []).length > 0 && (
+                      <ul className="mt-1 list-disc pl-4">
+                        {(review.item.reviewNotes ?? []).map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {review.item.rawLine && (
+                      <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[10px] text-amber-800">
+                        {review.item.rawLine}
+                      </pre>
+                    )}
+                  </div>
+                )}
+
                 {/* NCM e CST: colunas fiscais separadas da descrição (R30 §4). */}
                 {(review.item.ncm || review.item.cst) && (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">

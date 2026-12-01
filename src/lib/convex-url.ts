@@ -4,7 +4,9 @@
  * Produção: deployment oficial fixo, independente de variáveis injetadas.
  * Desenvolvimento local: usa o deployment cloud de desenvolvimento; nunca
  * grava acidentalmente no banco oficial por falta de configuração local.
+ * Prévia: usa o deployment de desenvolvimento, nunca o banco oficial.
  * Homologação: exige URL explícita e rejeita produção e desenvolvimento.
+ * Municipal: bloqueado até existir API própria; não pode cair em produção.
  *
  * O diagnóstico da DANFE importa resolvedConvexHost, portanto exibe o host
  * efetivamente utilizado pelo cliente.
@@ -21,6 +23,7 @@ export interface ConvexUrlEnv {
 
 export const HOMOLOGACAO_APP_ENV = "homologacao";
 export const DEVELOPMENT_APP_ENV = "development";
+export const MUNICIPAL_APP_ENV = "municipal";
 
 export function isHomologacaoEnv(env: ConvexUrlEnv): boolean {
   return String(env.VITE_APP_ENV ?? "")
@@ -28,9 +31,21 @@ export function isHomologacaoEnv(env: ConvexUrlEnv): boolean {
     .toLowerCase() === HOMOLOGACAO_APP_ENV;
 }
 
+export function isMunicipalEnv(env: ConvexUrlEnv): boolean {
+  return String(env.VITE_APP_ENV ?? "").trim().toLowerCase() === MUNICIPAL_APP_ENV;
+}
+
 export function isDevelopmentEnv(env: ConvexUrlEnv): boolean {
   const configured = String(env.VITE_APP_ENV ?? "").trim().toLowerCase();
-  if (configured) return configured === DEVELOPMENT_APP_ENV;
+  if (configured) {
+    return [
+      DEVELOPMENT_APP_ENV,
+      "desenvolvimento",
+      "dev",
+      "preview",
+      "preview-deployment",
+    ].includes(configured);
+  }
   return env.DEV === true || String(env.MODE ?? "").trim().toLowerCase() === "development";
 }
 
@@ -52,6 +67,13 @@ function parseConvexUrl(raw: string, context: string): URL {
 }
 
 export function resolveConvexUrl(env: ConvexUrlEnv): string {
+  if (isMunicipalEnv(env)) {
+    throw new Error(
+      "VITE_APP_ENV=municipal está bloqueado: a API e o backend próprios da Prefeitura ainda não foram implementados. " +
+        "Esta versão do aplicativo ainda depende do Convex e não pode iniciar conexão com o banco oficial.",
+    );
+  }
+
   if (isHomologacaoEnv(env)) {
     const raw = String(env.VITE_CONVEX_URL ?? "").trim();
     if (!raw) {
