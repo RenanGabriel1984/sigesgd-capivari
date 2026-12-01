@@ -46,11 +46,24 @@ export const list = query({
     const returns = await ctx.db.query("returns").order("desc").collect();
     return Promise.all(returns.map(async (r: any) => {
       const product = await ctx.db.get(r.productId);
-      const lot = r.lotId ? await ctx.db.get(r.lotId) : null;
+      const exit = r.exitMovementId ? await ctx.db.get(r.exitMovementId) : null;
+      let lot: any = r.lotId ? await ctx.db.get(r.lotId) : null;
+      let lotReferenceSource: "return_record" | "linked_exit" | null = lot ? "return_record" : null;
+      // Compatibilidade: devoluções antigas podem não ter lotId no registro-pai,
+      // mas a saída original ainda conserva o lote em ID ou número legado.
+      if (!lot && exit?.lotId) {
+        const productLots = await ctx.db.query("lots")
+          .withIndex("by_product", (q: any) => q.eq("productId", r.productId))
+          .collect();
+        lot = productLots.find((candidate: any) =>
+          String(candidate._id) === String(exit.lotId) ||
+          candidate.lotNumber === String(exit.lotId),
+        ) ?? null;
+        if (lot) lotReferenceSource = "linked_exit";
+      }
       const returnedBy = await ctx.db.get(r.returnedByUserId);
       const receivedBy = r.receivedByUserId ? await ctx.db.get(r.receivedByUserId) : null;
       const request = r.requestId ? await ctx.db.get(r.requestId) : null;
-      const exit = r.exitMovementId ? await ctx.db.get(r.exitMovementId) : null;
       const location = r.locationId ? await ctx.db.get(r.locationId) : null;
       const allocations = await ctx.db.query("returnLotAllocations")
         .withIndex("by_return", (q: any) => q.eq("returnId", r._id))
@@ -70,7 +83,7 @@ export const list = query({
           quantity: allocation.quantity,
         };
       }));
-      return { ...r, product, lot, returnedBy, receivedBy, request, exit, location, lotAllocations };
+      return { ...r, product, lot, lotReferenceSource, returnedBy, receivedBy, request, exit, location, lotAllocations };
     }));
   },
 });
