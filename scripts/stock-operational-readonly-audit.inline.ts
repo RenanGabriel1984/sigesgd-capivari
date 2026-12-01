@@ -337,24 +337,112 @@ const returnsDetails = returns.map((returned) => {
   const linkedExitLotRef = linkedExit?.lotId ? String(linkedExit.lotId) : null;
   const linkedExitLot = linkedExitLotRef ? lotById.get(linkedExitLotRef) ?? lotByNumber.get(linkedExitLotRef) : null;
   const lot = returnedLot ?? linkedExitLot;
+  const relatedReturnAllocations = returnLotAllocations
+    .filter((allocation) => String(allocation.returnId) === String(returned._id));
+  const returnMovements = movements.filter((movement) =>
+    movement.type === "return" &&
+    String(movement.exitMovementId ?? "") === String(returned.exitMovementId ?? ""),
+  );
+  const productLots = lots.filter((row) => String(row.productId) === String(returned.productId));
+  const productGlobalStocks = globalStocks
+    .filter((row) => String(row.productId) === String(returned.productId));
+  const productLocationStocks = localStocks
+    .filter((row) => String(row.productId) === String(returned.productId));
+  const productLotBalances = lotLocationBalances
+    .filter((row) => String(row.productId) === String(returned.productId));
   return {
+    returnId: String(returned._id),
+    productId: String(returned.productId),
+    exitMovementId: returned.exitMovementId ? String(returned.exitMovementId) : null,
+    requestId: returned.requestId ? String(returned.requestId) : null,
+    requestItemId: returned.requestItemId ? String(returned.requestItemId) : null,
     productName: productsById.get(String(returned.productId))?.name ?? "Produto inexistente",
     quantity: returned.quantity,
+    reason: returned.reason ?? null,
+    observation: returned.observation ?? null,
     condition: returned.condition ?? "legada_sem_condicao",
     stockDisposition: returned.stockDisposition ?? "legado_sem_destinacao_registrada",
+    returnedByUserId: returned.returnedByUserId ? String(returned.returnedByUserId) : null,
+    receivedByUserId: returned.receivedByUserId ? String(returned.receivedByUserId) : null,
+    locationId: returned.locationId ? String(returned.locationId) : null,
     locationName: returned.locationId ? locationsById.get(String(returned.locationId))?.name ?? "Local inexistente" : null,
     lotNumber: lot?.lotNumber ?? "Lote não resolvido",
+    lotDetails: lot ? {
+      lotId: String(lot._id),
+      lotNumber: lot.lotNumber,
+      quantityReceived: lot.quantityReceived,
+      quantityAvailable: lot.quantityAvailable,
+      unitCost: lot.unitCost ?? null,
+      receivedAt: lot.receivedAt,
+      active: lot.active,
+    } : null,
     lotReferenceSource: returnedLot ? "registro_devolucao" : linkedExitLot ? "saida_original_vinculada" : "nao_resolvido",
     returnLotReference: returnedLotRef,
     linkedExitLotReference: linkedExitLotRef,
     exitMovement: linkedExit ? {
+      movementId: String(linkedExit._id),
       type: linkedExit.type,
       quantity: linkedExit.quantity,
+      previousPhysical: linkedExit.previousPhysical,
+      newPhysical: linkedExit.newPhysical,
       lotReference: linkedExit.lotId ?? null,
+      locationId: linkedExit.locationId ? String(linkedExit.locationId) : null,
       locationName: linkedExit.locationId ? locationsById.get(String(linkedExit.locationId))?.name ?? "Local inexistente" : null,
+      exitNumber: linkedExit.exitNumber ?? null,
+      documentNumber: linkedExit.documentNumber ?? null,
+      observation: linkedExit.observation ?? null,
       timestamp: linkedExit.timestamp,
+      canceled: linkedExit.canceled ?? false,
     } : null,
-    lotAllocationCount: returnLotAllocations.filter((allocation) => String(allocation.returnId) === String(returned._id)).length,
+    returnMovements: returnMovements.map((movement) => ({
+      movementId: String(movement._id),
+      quantity: movement.quantity,
+      previousPhysical: movement.previousPhysical,
+      newPhysical: movement.newPhysical,
+      previousReserved: movement.previousReserved,
+      newReserved: movement.newReserved,
+      lotReference: movement.lotId ?? null,
+      locationId: movement.locationId ? String(movement.locationId) : null,
+      locationName: movement.locationId ? locationsById.get(String(movement.locationId))?.name ?? "Local inexistente" : null,
+      observation: movement.observation ?? null,
+      timestamp: movement.timestamp,
+      canceled: movement.canceled ?? false,
+    })),
+    returnLotAllocations: relatedReturnAllocations.map((allocation) => ({
+      lotId: String(allocation.lotId),
+      lotNumber: (lotById.get(String(allocation.lotId)) ?? lotByNumber.get(String(allocation.lotId)))?.lotNumber ?? null,
+      sourceLocationId: allocation.sourceLocationId ? String(allocation.sourceLocationId) : null,
+      destinationLocationId: String(allocation.destinationLocationId),
+      destinationLocationName: locationsById.get(String(allocation.destinationLocationId))?.name ?? "Local inexistente",
+      quantity: allocation.quantity,
+    })),
+    productBalances: {
+      global: productGlobalStocks.map((row) => ({
+        physicalQuantity: row.physicalQuantity,
+        reservedQuantity: row.reservedQuantity,
+      })),
+      byLocation: productLocationStocks.map((row) => ({
+        locationId: String(row.locationId),
+        locationName: locationsById.get(String(row.locationId))?.name ?? "Local inexistente",
+        quantity: row.quantity,
+      })),
+      byLot: productLots.map((row) => ({
+        lotId: String(row._id),
+        lotNumber: row.lotNumber,
+        quantityReceived: row.quantityReceived,
+        quantityAvailable: row.quantityAvailable,
+        unitCost: row.unitCost ?? null,
+        active: row.active,
+      })),
+      byLotLocation: productLotBalances.map((row) => ({
+        lotId: String(row.lotId),
+        lotNumber: (lotById.get(String(row.lotId)) ?? lotByNumber.get(String(row.lotId)))?.lotNumber ?? null,
+        locationId: String(row.locationId),
+        locationName: locationsById.get(String(row.locationId))?.name ?? "Local inexistente",
+        quantityAvailable: row.quantityAvailable,
+      })),
+    },
+    lotAllocationCount: relatedReturnAllocations.length,
     createdAt: returned.createdAt,
     inspectedAt: returned.inspectedAt ?? null,
   };
