@@ -1,3 +1,4 @@
+// Trigger de auditoria comparativa read-only em 2026-12-01; não altera dados nem lógica.
 // Consulta Convex INLINE somente leitura. Não usa mutations, actions ou rede.
 const [
   products,
