@@ -82,7 +82,7 @@ function isDevEnvironment(): boolean {
   // Build de desenvolvimento/preview: VITE_APP_ENV explícito (o Vite define
   // import.meta.env.DEV=false em qualquer build, inclusive no preview).
   const explicit = String(import.meta.env?.VITE_APP_ENV ?? "").trim().toLowerCase();
-  if (["development", "desenvolvimento", "dev"].includes(explicit)) return true;
+  if (["development", "desenvolvimento", "dev", "preview", "preview-deployment"].includes(explicit)) return true;
   return Boolean(import.meta.env?.DEV);
 }
 
@@ -93,10 +93,12 @@ function isDevEnvironment(): boolean {
  */
 function environmentLabel(): "desenvolvimento" | "homologacao" | "producao" {
   const explicit = String(import.meta.env?.VITE_APP_ENV ?? "").trim().toLowerCase();
-  if (["homolog", "homologacao", "homologation", "staging", "preview"].includes(explicit)) {
+  if (["homolog", "homologacao", "homologation", "staging"].includes(explicit)) {
     return "homologacao";
   }
-  if (["development", "desenvolvimento", "dev"].includes(explicit)) return "desenvolvimento";
+  if (["development", "desenvolvimento", "dev", "preview", "preview-deployment"].includes(explicit)) {
+    return "desenvolvimento";
+  }
   if (["production", "producao", "prod"].includes(explicit)) return "producao";
   return import.meta.env?.DEV ? "desenvolvimento" : "producao";
 }

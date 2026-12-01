@@ -1,50 +1,70 @@
 # Hospedagem municipal — SIGESGD
 
-Guia curto do que já está preparado no repositório para tirar o SIGESGD do ambiente Freebuff e rodá-lo na infraestrutura da Prefeitura. O plano completo (arquitetura, substituições, migração de dados, riscos) está no artefato **“Plano de implantação municipal — SIGESGD”**.
+Este documento registra a preparação técnica para a futura hospedagem na infraestrutura da Prefeitura. Ele **não representa uma versão pronta para produção municipal**. O plano arquitetural completo (substituição do Convex, banco de dados, autenticação, armazenamento e migração) permanece separado.
 
-> Nada aqui foi aplicado em servidor municipal. Produção Freebuff, dados Convex e estoque permanecem intocados.
+> **BLOQUEIO DE LIBERAÇÃO:** o frontend ainda inicializa `ConvexReactClient` e usa o deployment Convex. A API própria em `api.sigesgd.capivari.sp.gov.br`, o serviço local em `127.0.0.1:8787`, o banco municipal, a autenticação institucional e o armazenamento municipal ainda não foram implementados. Não publique este frontend na infraestrutura municipal e não aplique o modelo Nginx como configuração operacional.
 
-## 1. O que já foi ajustado no código
+A resolução de backend agora falha de forma explícita quando `VITE_APP_ENV=municipal` é definido. Isso impede que um build identificado como municipal caia silenciosamente no Convex oficial `savory-sockeye-292`.
+
+## 1. Preparação já realizada no código
 
 | Item | Situação |
 |---|---|
-| `@vly-ai/integrations` | **Removida**. Era ela que injetava `html2canvas-pro` de `cdn.jsdelivr.net` como `<script>` em toda página. A barra de inspeção da plataforma (`vly-toolbar-readonly.tsx`) não é mais renderizada; o arquivo continua no disco, sem uso. |
-| PDF.js | Worker já é local: `pdfjs-dist/build/pdf.worker.min.mjs?url` → `/assets/pdf.worker.min-*.mjs`. Nada vem de CDN. |
-| Tesseract.js | Assets locais prontos via `scripts/prepare-ocr-assets.mjs`; o código usa `VITE_OCR_ASSETS_BASE` para buscar worker, core wasm e `por.traineddata` na própria origem. |
-| Service worker | O build de preview não publica PWA. No municipal não há service worker (ver `nginx-sigesgd.conf`). |
-| Cabeçalhos | Modelo com CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `frame-ancestors` etc. em `deploy/municipal/nginx-sigesgd.conf`. |
+| `@vly-ai/integrations` | Removida. Ela injetava `html2canvas-pro` de `cdn.jsdelivr.net` em todas as páginas. |
+| PDF.js | Worker local por `pdfjs-dist/build/pdf.worker.min.mjs?url`, emitido como asset com hash pelo Vite. |
+| Tesseract.js | Caminho para worker, cores WASM e idioma português na própria origem, por meio de `VITE_OCR_ASSETS_BASE`. O script contempla as seis variantes WASM do `tesseract.js-core` 7.0.0 (baseline, SIMD e Relaxed SIMD; LSTM e não-LSTM). |
+| Service Worker | Preview, homologação e ambiente municipal não registram PWA. A produção Freebuff mantém o comportamento PWA atual. A política lê `VITE_APP_ENV` também dos arquivos `.env*`. |
+| Cabeçalhos HTTP | Existe um modelo Nginx com CSP, HSTS e outros cabeçalhos. Ele é referência para revisão posterior, não uma configuração pronta. |
 
-## 2. Build municipal
+## 2. Preparação dos assets locais de OCR
+
+A preparação dos arquivos estáticos pode ser validada sem publicar o aplicativo:
 
 ```bash
-bun install
-node scripts/prepare-ocr-assets.mjs          # gera deploy/municipal/ocr (~9,9 MB)
-VITE_APP_ENV=production \
-VITE_OCR_ASSETS_BASE=/ocr \
-bun run build                                 # gera dist/
+bun install --frozen-lockfile
+bun run prepare:ocr-assets
 ```
 
-Publicar:
+O script gera `deploy/municipal/ocr/` com o worker, as seis variantes de core WASM e `por.traineddata`. O tamanho é maior que a versão inicial do script porque agora inclui as variantes Relaxed SIMD e as opções LSTM/não-LSTM.
 
-- conteúdo de `dist/` em `/srv/sigesgd/app`
-- conteúdo de `deploy/municipal/ocr/` em `/srv/sigesgd/ocr` (servido em `/ocr/`)
-- `deploy/municipal/nginx-sigesgd.conf` ajustado (domínio, certificado, host da API)
+O destino é ignorado pelo Git e não é copiado automaticamente para `public/`. Em uma futura implantação, os arquivos deverão ser servidos em `/ocr/` e o build deverá usar `VITE_OCR_ASSETS_BASE=/ocr`.
 
-Sem `VITE_OCR_ASSETS_BASE` o Tesseract volta a baixar do CDN do jsdelivr — em ambiente municipal a variável é obrigatória.
+**Validação funcional ainda pendente:** executar o OCR com DANFE real servida pelos assets locais, conferir carregamento de worker/core/idioma pela origem municipal e reconciliar os quatro itens e o total da nota. O script de cópia, por si só, não comprova o funcionamento do OCR.
 
-## 3. Serviços externos que ainda existem no código
+## 3. Ambientes e proteção contra conexão indevida
 
-| Serviço | Onde | Ação na migração |
-|---|---|---|
-| Convex (queries, mutations, realtime, storage) | `src/convex/**` + cliente `convex/react` | Substituir por API própria + PostgreSQL + armazenamento de objetos |
-| `auth.freebuff.app/send_otp` | `src/convex/email.ts` | Remover junto com o provider federado Freebuff |
-| `api.resend.com` | `src/convex/email.ts` | Trocar pelo relay SMTP institucional |
-| `viacep.com.br` | cadastro de fornecedor | Avaliar manutenção (dado não sensível) ou substituir por base local |
-| `static.cloudflareinsights.com` | injetado pelo hosting Freebuff, não pelo código | Desaparece na hospedagem municipal |
+| `VITE_APP_ENV` | Destino/comportamento |
+|---|---|
+| `development` / `preview` | Deployment de desenvolvimento `first-herring-264` (ou URL de desenvolvimento permitida). |
+| `homologacao` | Exige URL Convex isolada e rejeita produção/desenvolvimento. |
+| `production` | Deployment Convex oficial fixo, conforme a regra atual. |
+| `municipal` | **Bloqueado** enquanto o backend/API municipal não existir. |
 
-## 4. Verificação feita neste ambiente
+Não use `VITE_APP_ENV=production` para simular uma hospedagem municipal. Isso seleciona o Convex oficial. A variável `VITE_APP_ENV=municipal` existe precisamente para impedir esse fallback.
 
-- `tsc -b` sem erros; build de preview concluído.
-- No navegador: aplicação carrega sem erro de console e **sem nenhuma requisição ao jsdelivr**.
-- Assets de OCR conferidos (worker 0,11 MB · core wasm 2 × 3,72 MB · `por.traineddata` 2,31 MB).
-- OCR com assets locais **não foi exercitado** por falta de DANFE e de login neste ambiente; o caminho padrão (sem a variável) segue idêntico ao anterior.
+## 4. Substituições necessárias antes da implantação municipal
+
+| Componente atual | Trabalho necessário |
+|---|---|
+| Convex queries/mutations/realtime | Implementar API municipal e mecanismos de atualização em tempo real; preservar RBAC e contratos das telas. |
+| Banco Convex | PostgreSQL com chaves estrangeiras, índices, transações e estratégia de auditoria. |
+| Convex Auth / OTP | Provedor institucional de identidade e relay SMTP municipal. |
+| `ctx.storage` | Armazenamento compatível com S3/MinIO, versionamento, retenção e hash dos documentos. |
+| Logs de auditoria | Trilha append-only, identidade do operador e exportação/consulta controlada. |
+| Backup e restauração | Rotinas verificadas, RPO/RTO aprovados e exercícios de restauração. |
+
+Serviços externos ainda identificados no código: `api.resend.com`, `auth.freebuff.app/send_otp` e `viacep.com.br`. Cada um precisa de decisão de substituição ou manutenção pela Prefeitura. O beacon `static.cloudflareinsights.com` é injetado pelo hosting Freebuff e não deve fazer parte da hospedagem municipal.
+
+## 5. Modelo Nginx
+
+`deploy/municipal/nginx-sigesgd.conf` contém um **rascunho** de cabeçalhos, HTTPS, assets estáticos e proxy para uma API futura. Ele não deve ser aplicado agora: o CSP permite a API municipal prevista e não contempla as conexões Convex atualmente utilizadas pelo frontend. O proxy em `127.0.0.1:8787` também é apenas um destino de referência, não um serviço existente.
+
+A configuração só poderá virar operacional depois da implementação da API, troca do cliente Convex, revisão do CSP com os destinos reais e validação de autenticação, documentos e movimentações em homologação municipal isolada.
+
+## 6. Estado das verificações e preservação
+
+- As alterações de segurança e preparação permanecem em branch separada; a `main` não foi modificada por esta etapa.
+- Nenhum deploy municipal foi executado.
+- Nenhuma migração/exportação de dados foi executada.
+- Convex de produção, estoque, documentos e usuários não foram alterados.
+- OCR com assets locais e integração com a API municipal continuam pendentes de homologação funcional.

@@ -28,7 +28,22 @@ jobs:
         with:
           bun-version: "1.3.14"
       - run: bun install --frozen-lockfile
+      - name: Prepare and validate local OCR assets
+        run: bun run prepare:ocr-assets
       - name: Test suite
         run: bun run test
+      - name: Verify preview build does not register a service worker
+        env:
+          VITE_APP_ENV: preview
+        run: |
+          bun run build
+          if grep -E "registerSW\\.js|virtual:pwa-register|workbox-" dist/index.html; then
+            echo "::error::Preview build unexpectedly registers or injects a PWA service worker."
+            exit 1
+          fi
+          if grep -E "self\\.addEventListener|self\\.skipWaiting|registration\\.unregister|caches\\.delete|client\\.navigate" dist/sw.js; then
+            echo "::error::Preview /sw.js is not the inert placeholder."
+            exit 1
+          fi
       - name: TypeScript and production build
         run: bun run build
