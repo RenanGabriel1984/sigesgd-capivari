@@ -506,3 +506,23 @@ describe("histórico de devoluções sem truncamento silencioso", () => {
     expect(returnableBlock).not.toContain(".take(300)");
   });
 });
+
+describe("histórico de devoluções: lote legado resolvido pela saída original", () => {
+  it("resolve lote ausente no retorno a partir da saída vinculada, por ID ou número", () => {
+    const source = readFileSync(resolve(__dirname, "../convex/returns.ts"), "utf8");
+    const listStart = source.indexOf("export const list = query");
+    const returnableStart = source.indexOf("export const returnable = query");
+    const listBlock = source.slice(listStart, returnableStart);
+    expect(listBlock).toContain('if (!lot && exit?.lotId)');
+    expect(listBlock).toContain('String(candidate._id) === String(exit.lotId)');
+    expect(listBlock).toContain('candidate.lotNumber === String(exit.lotId)');
+    expect(listBlock).toContain('lotReferenceSource = "linked_exit"');
+    expect(listBlock).toContain("lotReferenceSource,");
+  });
+
+  it("identifica na interface quando o lote foi recuperado pela saída original", () => {
+    const ui = readFileSync(resolve(__dirname, "../pages/Returns.tsx"), "utf8");
+    expect(ui).toContain('r.lotReferenceSource === "linked_exit"');
+    expect(ui).toContain("saída original");
+  });
+});
