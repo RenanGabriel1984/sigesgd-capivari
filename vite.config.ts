@@ -12,11 +12,12 @@ export default defineConfig({
     vlyPlugin(),
     tailwindcss(),
     VitePWA({
-      // Preview/desenvolvimento: SEM service worker. Um SW antigo no navegador
-      // servia o app shell precacheado (index.html + bundle velho) e ignorava o
-      // deploy novo. No preview o HTML vem sempre da rede; o sw.js publicado é
-      // o autodestrutivo de public/sw.js, que remove a versão antiga dos
-      // clientes. Produção segue com o PWA habilitado.
+      // Preview/desenvolvimento: SEM service worker nenhum. Um SW antigo no
+      // navegador servia o app shell precacheado (index.html + bundle velho) e
+      // ignorava o deploy novo. No preview o HTML vem sempre da rede e o build
+      // não publica /sw.js, /registerSW.js nem /sw-update.js — nada nele apaga
+      // cache ou recarrega janelas, padrão que scanners de segurança tratam como
+      // hijack. Produção segue com o PWA habilitado.
       disable:
         String(process.env.VITE_APP_ENV ?? "").trim().toLowerCase() === "development" ||
         String(process.env.VITE_APP_ENV ?? "").trim().toLowerCase() === "desenvolvimento",
@@ -59,9 +60,6 @@ export default defineConfig({
         // "index.html" por padrão, o que recriaria a rota de navegação para um
         // HTML que já não está no precache.
         navigateFallback: undefined,
-        // /sw-update.js força a atualização nas janelas que ainda estão sob um
-        // service worker antigo (ver public/sw-update.js).
-        importScripts: ["/sw-update.js"],
         // IMPORTANTE: nenhum runtimeCaching. Dados de produtos, estoque,
         // organizações, solicitações, movimentações, entradas, lotes e
         // usuários (Convex) NUNCA passam pelo cache do service worker —
