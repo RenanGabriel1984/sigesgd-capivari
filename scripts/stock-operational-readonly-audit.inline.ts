@@ -14,6 +14,7 @@ const [
   returns,
   entries,
   entryItems,
+  suppliers,
 ] = await Promise.all([
   ctx.db.query("products").collect(),
   ctx.db.query("stock").collect(),
@@ -28,6 +29,7 @@ const [
   ctx.db.query("returns").collect(),
   ctx.db.query("entries").collect(),
   ctx.db.query("entryItems").collect(),
+  ctx.db.query("suppliers").collect(),
 ]);
 
 // Tabelas introduzidas pelo livro-razão novo podem ainda não existir no
@@ -223,6 +225,7 @@ for (const movement of movements) {
 }
 const productsById = new Map(products.map((product) => [String(product._id), product]));
 const locationsById = new Map(locations.map((location) => [String(location._id), location]));
+const supplierById = new Map(suppliers.map((supplier) => [String(supplier._id), supplier]));
 
  // Detalhamento documental de TODAS as entradas confirmadas/registradas.
  // Mantém os documentos originais e acrescenta nomes resolvidos para conferência,
@@ -246,6 +249,7 @@ const entriesDetails = entries.map((entry) => {
   });
   const entryArea = entry.areaId ? areaById.get(String(entry.areaId)) : null;
   const entryLocation = entry.locationId ? locationsById.get(String(entry.locationId)) : null;
+  const supplier = entry.supplierId ? supplierById.get(String(entry.supplierId)) : null;
   return {
     sourceHeader: entry,
     entryNumber: entry.entryNumber ?? null,
@@ -256,6 +260,9 @@ const entriesDetails = entries.map((entry) => {
     receivedAt: entry.receivedAt ?? null,
     areaName: entryArea?.name ?? (entry.areaId ? "Área inexistente" : null),
     locationName: entryLocation?.name ?? (entry.locationId ? "Armário inexistente" : null),
+    supplierName: supplier?.tradeName ?? supplier?.legalName ?? null,
+    supplierLegalName: supplier?.legalName ?? null,
+    supplierActive: supplier?.active ?? null,
     itemCount: items.length,
     totalQuantity: items.reduce((total, item) => total + Number(item.quantity ?? 0), 0),
     itemsWithoutLot: itemDetails.filter((item) => item.lotNumber === "Lote não resolvido").length,
