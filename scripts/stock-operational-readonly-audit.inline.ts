@@ -283,47 +283,6 @@ const entryDocumentLinks = await Promise.all(entries.map(async (entry) => ({
   xmlUrl: entry.xmlStorageId ? await ctx.storage.getUrl(entry.xmlStorageId) : null,
   danfeUrl: entry.documentStorageId ? await ctx.storage.getUrl(entry.documentStorageId) : null,
 })));
-const encodeBase64 = (bytes) => {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let output = "";
-  for (let index = 0; index < bytes.length; index += 3) {
-    const a = bytes[index];
-    const hasB = index + 1 < bytes.length;
-    const hasC = index + 2 < bytes.length;
-    const b = hasB ? bytes[index + 1] : 0;
-    const c = hasC ? bytes[index + 2] : 0;
-    output += alphabet[a >> 2];
-    output += alphabet[((a & 3) << 4) | (b >> 4)];
-    output += hasB ? alphabet[((b & 15) << 2) | (c >> 6)] : "=";
-    output += hasC ? alphabet[c & 63] : "=";
-  }
-  return output;
-};
-// Recupera os bytes originais diretamente do Storage. Apenas leitura.
-// O DANFE é limitado a 5 MiB para manter o artefato da auditoria controlado.
-const entryDocumentContents = await Promise.all(entries.map(async (entry) => {
-  const [xmlBlob, danfeBlob] = await Promise.all([
-    entry.xmlStorageId ? ctx.storage.get(entry.xmlStorageId) : null,
-    entry.documentStorageId ? ctx.storage.get(entry.documentStorageId) : null,
-  ]);
-  const xmlText = xmlBlob ? await xmlBlob.text() : null;
-  let danfeBase64 = null;
-  const danfeTooLarge = Boolean(danfeBlob && danfeBlob.size > 5 * 1024 * 1024);
-  if (danfeBlob && !danfeTooLarge) {
-    danfeBase64 = encodeBase64(new Uint8Array(await danfeBlob.arrayBuffer()));
-  }
-  return {
-    entryNumber: entry.entryNumber ?? null,
-    invoiceNumber: entry.invoiceNumber ?? null,
-    xmlMimeType: xmlBlob?.type ?? null,
-    xmlSizeBytes: xmlBlob?.size ?? null,
-    xmlText,
-    danfeMimeType: danfeBlob?.type ?? null,
-    danfeSizeBytes: danfeBlob?.size ?? null,
-    danfeTooLarge,
-    danfeBase64,
-  };
-}));
 const entriesWithoutAreaDetails = entries
   .filter((entry) => !entry.areaId)
   .map((entry) => {
@@ -466,7 +425,6 @@ return {
   entriesWithoutAreaDetails,
   entriesDetails,
   entryDocumentLinks,
-  entryDocumentContents,
   returnsDetails,
   schemaAvailability: {
     lotLocationBalances: lotLocationBalancesAvailable,
