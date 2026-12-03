@@ -76,6 +76,7 @@ describe("exportação SQL do SIGESGD", () => {
 
     expect(sql).toContain("NÃO utilizar npx convex import");
     expect(sql).toContain("bytes dos arquivos do Convex Storage não são incluídos");
+    expect(sql).toContain("__sigesgd_backup_bigint__");
   });
 
   it("gera nome de arquivo com deployment, versão, build e timestamp", () => {
@@ -85,7 +86,7 @@ describe("exportação SQL do SIGESGD", () => {
       deployment: "savory-sockeye-292",
     });
 
-    expect(filename).toMatch(/^SIGESGD-backup-SQL_savory-sockeye-292_v0\\.7\\.0_build-d34e5eed_.*\\.sql$/);
+    expect(filename).toMatch(/^SIGESGD-backup-SQL_savory-sockeye-292_v0\.7\.0_build-d34e5eed_.*\.sql$/);
   });
 
   it("rejeita snapshot vazio ou documento sem identificadores", () => {
