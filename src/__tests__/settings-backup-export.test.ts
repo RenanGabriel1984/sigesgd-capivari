@@ -47,6 +47,32 @@ describe("exportação SQL do SIGESGD", () => {
     expect(() => JSON.stringify(normalized)).not.toThrow();
   });
 
+  it("gera SQL com BigInt convertido em marcador JSON sem perder precisão", () => {
+    const safeSnapshot: BackupSnapshot = {
+      ...snapshot,
+      tables: [
+        {
+          tableName: "products",
+          documents: [
+            {
+              _id: "products:bigint",
+              _creationTime: 1234,
+              counter: normalizeBackupValue(9223372036854775807n),
+            },
+          ],
+        },
+      ],
+    };
+
+    const sql = createSqlBackup(safeSnapshot, {
+      appVersion: "0.7.0",
+      appBuild: "d34e5eed",
+      deployment: "savory-sockeye-292",
+    });
+
+    expect(sql).toContain('"__sigesgd_backup_bigint__":"9223372036854775807"');
+  });
+
   it("preserva os documentos completos como JSONB e inclui os metadados de versão", () => {
     const sql = createSqlBackup(snapshot, {
       appVersion: "0.7.0",
