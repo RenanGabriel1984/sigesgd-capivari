@@ -284,7 +284,7 @@ export default function AssetsPage() {
     ? (assets ?? []).filter((a) => matchesEquipmentCategory(a.assetType, category))
     : (assets ?? []);
 
-  const searchTokens = filters.search.toLocaleLowerCase("pt-BR").split(/\\s+/).filter(Boolean);
+  const searchTokens = filters.search.toLocaleLowerCase("pt-BR").split(/\s+/).filter(Boolean);
   const filteredAssets = byCategory.filter((a) => {
     if (searchTokens.length === 0) return true;
     const searchable = [

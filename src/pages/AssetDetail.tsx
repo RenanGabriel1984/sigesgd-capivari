@@ -167,7 +167,7 @@ export default function AssetDetailPage() {
                           h.previousResponsibleName || h.newResponsibleName
                             ? `Responsável: ${h.previousResponsibleName ?? "—"} → ${h.newResponsibleName ?? "—"}`
                             : null,
-                        ].filter(Boolean);
+                        ].filter((detail): detail is string => Boolean(detail));
                         return (
                           <TableRow key={h._id}>
                             <TableCell className="text-sm">{new Date(h.timestamp).toLocaleDateString("pt-BR")}</TableCell>
@@ -291,14 +291,14 @@ export default function AssetDetailPage() {
               <div>
                 <Label>Responsável</Label>
                 <select className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={assignUserId} onChange={(e) => setAssignUserId(e.target.value)}>
-                  <option value="">Nenhum</option>
+                  <option value="">Manter atual</option>
                   {(users ?? []).filter((u: any) => u.active !== false).map((u: any) => <option key={u._id} value={u._id}>{u.name ?? "Usuário"}</option>)}
                 </select>
               </div>
               <div>
                 <Label>Secretaria</Label>
                 <select className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={assignOrgId} onChange={(e) => setAssignOrgId(e.target.value)}>
-                  <option value="">Nenhuma</option>
+                  <option value="">Manter atual</option>
                   {(Array.isArray(orgs) ? orgs : []).map((o: any) => <option key={o._id} value={o._id}>{o.name}</option>)}
                 </select>
               </div>

@@ -66,7 +66,7 @@ export const list = query({
     }));
 
     if (!args.search?.trim()) return rows;
-    const tokens = args.search.toLocaleLowerCase("pt-BR").split(/\\s+/).filter(Boolean);
+    const tokens = args.search.toLocaleLowerCase("pt-BR").split(/\s+/).filter(Boolean);
     return rows.filter((a: any) => {
       const searchable = [
         a.patrimonyNumber, a.serialNumber, a.hostname, a.manufacturer, a.model,
@@ -656,7 +656,7 @@ export const createFromEntryUnitsBatch = mutation({
     if (new Set(ids).size !== ids.length) throw new Error("A seleção contém unidades duplicadas.");
 
     const knownAssets = await ctx.db.query("assets").collect();
-    const assetIds = [];
+    const assetIds: any[] = [];
     for (const unit of args.units) {
       assetIds.push(await createOrLinkAssetFromEntryUnit(ctx, userId, unit.entryItemUnitId, unit.assetType, knownAssets));
     }
@@ -843,23 +843,25 @@ export const assign = mutation({
     const previousResponsible = asset.responsibleUserId;
     const previousOrg = asset.organizationId;
     const previousLocation = asset.storageLocationId;
+    const newResponsible = args.responsibleUserId ?? asset.responsibleUserId;
+    const newOrganization = args.organizationId ?? asset.organizationId;
     const newLocation = args.storageLocationId ?? asset.storageLocationId;
 
     await ctx.db.patch(args.assetId, {
-      responsibleUserId: args.responsibleUserId || undefined,
-      organizationId: args.organizationId || undefined,
+      responsibleUserId: newResponsible,
+      organizationId: newOrganization,
       storageLocationId: newLocation,
       updatedAt: now,
     });
 
     await ctx.db.insert("assetHistory", {
       assetId: args.assetId,
-      eventType: previousOrg !== args.organizationId || previousLocation !== newLocation ? "relocated" : "assigned",
+      eventType: previousOrg !== newOrganization || previousLocation !== newLocation ? "relocated" : "assigned",
       userId,
       previousOrganizationId: previousOrg || undefined,
-      newOrganizationId: args.organizationId || asset.organizationId || undefined,
+      newOrganizationId: newOrganization || undefined,
       previousResponsibleUserId: previousResponsible || undefined,
-      newResponsibleUserId: args.responsibleUserId || asset.responsibleUserId || undefined,
+      newResponsibleUserId: newResponsible || undefined,
       previousStorageLocationId: previousLocation || undefined,
       newStorageLocationId: newLocation || undefined,
       observation: args.observation || undefined,
