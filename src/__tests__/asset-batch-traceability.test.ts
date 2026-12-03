@@ -32,6 +32,8 @@ describe("parque de equipamentos — recebimento em lote e rastreabilidade", () 
     expect(assets).toContain("a.sourceEntry?.supplierName");
     expect(assets).toContain("return tokens.every((token) => searchable.includes(token))");
     expect(assetListPage).toContain("mês da compra");
+    expect(assets).toContain('split(/\\s+/)');
+    expect(assetListPage).toContain('split(/\\s+/)');
   });
 
   it("registra os dois lados da transferência de secretaria, localização e responsável", () => {
