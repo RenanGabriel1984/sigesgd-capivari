@@ -1,6 +1,7 @@
 import { query } from "./_generated/server";
 import type { TableNames } from "./_generated/dataModel";
 import { requirePermission } from "./rbac";
+import { normalizeBackupValue } from "../lib/backup-serialization";
 
 /**
  * Snapshot lógico somente leitura para exportação SQL.
@@ -9,6 +10,8 @@ import { requirePermission } from "./rbac";
  * - O acesso é restrito a usuários com settings.manage (admin/secretary).
  * - Todas as tabelas são lidas dentro de uma única query do Convex, para que
  *   os documentos retornados representem o mesmo snapshot lógico.
+ * - Valores BigInt são convertidos em objetos JSON identificáveis antes da
+ *   resposta, evitando falha de serialização na comunicação com o navegador.
  * - O arquivo SQL é destinado a preservação/migração relacional; não é um
  *   arquivo de restauração do Convex. O backup ZIP nativo deve ser usado para
  *   restauração integral e para incluir os binários do Convex Storage.
@@ -82,10 +85,17 @@ export const exportSnapshot = query({
 
     // Uma única query mantém a leitura das tabelas no mesmo snapshot lógico.
     const tables = await Promise.all(
-      BACKUP_TABLES.map(async (tableName) => ({
-        tableName,
-        documents: await ctx.db.query(tableName).collect(),
-      })),
+      BACKUP_TABLES.map(async (tableName) => {
+        const documents = await ctx.db.query(tableName).collect();
+        return {
+          tableName,
+          // A conversão precisa ocorrer no servidor, antes do Convex serializar
+          // a resposta da query para o cliente.
+          documents: documents.map(
+            (document) => normalizeBackupValue(document) as typeof document,
+          ),
+        };
+      }),
     );
 
     return {
