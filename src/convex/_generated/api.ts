@@ -12,6 +12,7 @@ import type * as assetMaintenances from "../assetMaintenances.js";
 import type * as assetParts from "../assetParts.js";
 import type * as assets from "../assets.js";
 import type * as auditLogs from "../auditLogs.js";
+import type * as backups from "../backups.js";
 import type * as auth from "../auth.js";
 import type * as auth_credentials from "../auth/credentials.js";
 import type * as auth_passwords from "../auth/passwords.js";
@@ -77,6 +78,7 @@ const fullApi: ApiFromModules<{
   assetParts: typeof assetParts;
   assets: typeof assets;
   auditLogs: typeof auditLogs;
+  backups: typeof backups;
   auth: typeof auth;
   "auth/credentials": typeof auth_credentials;
   "auth/passwords": typeof auth_passwords;

@@ -1,19 +1,35 @@
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useConvex } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { AppShell } from "@/components/AppShell";
+import { AppVersion } from "@/components/AppVersion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Settings as SettingsIcon, Key, User, AlertTriangle } from "lucide-react";
+import {
+  Settings as SettingsIcon,
+  Key,
+  User,
+  AlertTriangle,
+  Database,
+  Download,
+  ExternalLink,
+  ShieldCheck,
+} from "lucide-react";
 import { ROLE_LABELS, type UserRole } from "@/types/constants";
 import { toast } from "sonner";
 import { useSearchParams, useNavigate } from "react-router";
+import { resolvedConvexHost } from "@/lib/convex-url";
+import {
+  createSqlBackup,
+  createSqlBackupFileName,
+} from "@/lib/sql-backup";
 
 export default function Settings() {
   const { user } = useAuth();
+  const convex = useConvex();
   const changePassword = useMutation(api.passwords.changePassword);
   const forceChangePassword = useMutation(api.passwords.forceChangePassword);
   const [searchParams] = useSearchParams();
@@ -25,8 +41,44 @@ export default function Settings() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isChanging, setIsChanging] = useState(false);
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
 
   const role = (user?.role ?? "technician") as UserRole;
+  const canManageSettings = role === "admin" || role === "secretary";
+
+  const handleDownloadSqlBackup = async () => {
+    if (!canManageSettings || isExportingBackup) return;
+
+    setIsExportingBackup(true);
+    try {
+      const snapshot = await convex.query(api.backups.exportSnapshot, {});
+      const buildInfo = {
+        appVersion: __APP_VERSION__,
+        appBuild: __APP_BUILD__,
+        deployment: resolvedConvexHost?.replace(/\.convex\.cloud$/, "") ?? "deployment-indefinido",
+      };
+      const sql = createSqlBackup(snapshot, buildInfo);
+      const filename = createSqlBackupFileName(snapshot.generatedAt, buildInfo);
+      const file = new Blob([sql], { type: "application/sql;charset=utf-8" });
+      const objectUrl = URL.createObjectURL(file);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      anchor.style.display = "none";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      toast.success("Exportação SQL gerada e baixada com sucesso.");
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : "Não foi possível gerar a exportação SQL.";
+      toast.error(message);
+    } finally {
+      setIsExportingBackup(false);
+    }
+  };
 
   const handleChangePassword = async () => {
     if (!newPassword) {
@@ -81,7 +133,7 @@ export default function Settings() {
               <div>
                 <p className="font-semibold text-sm text-amber-800 dark:text-amber-200">Alteração de senha obrigatória</p>
                 <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
-                  Esta é sua primeira acesso ao sistema. Você deve definir uma nova senha para continuar.
+                  Este é seu primeiro acesso ao sistema. Você deve definir uma nova senha para continuar.
                 </p>
               </div>
             </CardContent>
@@ -120,6 +172,48 @@ export default function Settings() {
             </div>
           </CardContent>
         </Card>
+
+        {!isForceChange && canManageSettings && (
+          <Card className="border-border/50">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                <Database className="h-4 w-4" /> Backup e exportação do banco de dados
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <section className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium">Exportação lógica em SQL</p>
+                  <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">.sql · PostgreSQL</span>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Gera um arquivo com os documentos de todas as tabelas do SIGESGD, identificando a versão do aplicativo, o build e o ambiente de origem. O conteúdo é organizado em JSONB para preservar os registros e suas referências.
+                </p>
+                <Button onClick={handleDownloadSqlBackup} disabled={isExportingBackup}>
+                  <Download className="mr-2 h-4 w-4" />
+                  {isExportingBackup ? "Gerando exportação..." : "Gerar e baixar arquivo SQL"}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  O arquivo inclui dados cadastrais e de autenticação, inclusive hashes de senha. Armazene-o em local protegido. Ele não é importável diretamente pelo Convex e não contém os bytes dos arquivos enviados ao Convex Storage.
+                </p>
+              </section>
+
+              <div className="border-t border-border/60 pt-4 space-y-2">
+                <p className="text-sm font-medium">Backup nativo restaurável do Convex</p>
+                <p className="text-sm text-muted-foreground">
+                  Para criar uma cópia integral restaurável, incluindo o armazenamento de arquivos, use o Backup &amp; Restore do Convex. No painel, selecione a implantação de produção, clique em Backup Now e, após a conclusão, baixe o arquivo ZIP.
+                </p>
+                <Button variant="outline" asChild>
+                  <a href="https://dashboard.convex.dev/" target="_blank" rel="noopener noreferrer">
+                    <ShieldCheck className="mr-2 h-4 w-4" />
+                    Abrir painel de backup do Convex
+                    <ExternalLink className="ml-2 h-4 w-4" />
+                  </a>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <Card className="border-border/50">
           <CardHeader className="pb-3">
@@ -160,7 +254,11 @@ export default function Settings() {
             <div className="space-y-2 text-sm text-muted-foreground">
               <p><strong>Gestão de Estoque SGGD</strong> — Sistema Integrado de Gestão</p>
               <p>Secretaria de Gestão e Governo Digital — Prefeitura Municipal de Capivari</p>
-              <p className="text-xs">Configurações adicionais serão disponibilizadas nas próximas versões do sistema.</p>
+              <div className="pt-2">
+                <Label className="text-xs text-muted-foreground">Versão atualmente em execução</Label>
+                <AppVersion />
+              </div>
+              <p className="text-xs">Ambiente de dados: {resolvedConvexHost ?? "não identificado"}</p>
             </div>
           </CardContent>
         </Card>
