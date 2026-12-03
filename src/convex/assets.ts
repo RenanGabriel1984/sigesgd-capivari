@@ -191,12 +191,12 @@ export const get = query({
       return {
         ...h,
         user,
-        previousOrganizationName: previousOrganization?.name ?? null,
-        newOrganizationName: newOrganization?.name ?? null,
-        previousResponsibleName: previousResponsible?.name ?? null,
-        newResponsibleName: newResponsible?.name ?? null,
-        previousStorageLocationName: previousLocation?.name ?? null,
-        newStorageLocationName: newLocation?.name ?? null,
+        previousOrganizationName: (previousOrganization as any)?.name ?? null,
+        newOrganizationName: (newOrganization as any)?.name ?? null,
+        previousResponsibleName: (previousResponsible as any)?.name ?? null,
+        newResponsibleName: (newResponsible as any)?.name ?? null,
+        previousStorageLocationName: (previousLocation as any)?.name ?? null,
+        newStorageLocationName: (newLocation as any)?.name ?? null,
       };
     }));
 
