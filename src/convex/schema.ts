@@ -973,6 +973,8 @@ const schema = defineSchema(
       newOrganizationId: v.optional(v.id("organizations")),
       previousResponsibleUserId: v.optional(v.id("users")),
       newResponsibleUserId: v.optional(v.id("users")),
+      previousStorageLocationId: v.optional(v.id("storageLocations")),
+      newStorageLocationId: v.optional(v.id("storageLocations")),
       previousStatus: v.optional(v.string()),
       newStatus: v.optional(v.string()),
       observation: v.optional(v.string()),

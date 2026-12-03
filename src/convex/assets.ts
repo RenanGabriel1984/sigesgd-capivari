@@ -42,22 +42,39 @@ export const list = query({
     if (args.organizationId) assets = assets.filter((a: any) => a.organizationId === args.organizationId);
     if (args.responsibleUserId) assets = assets.filter((a: any) => a.responsibleUserId === args.responsibleUserId);
 
-    if (args.search) {
-      const s = args.search.toLowerCase();
-      assets = assets.filter((a: any) =>
-        (a.patrimonyNumber ?? "").toLowerCase().includes(s) ||
-        (a.serialNumber ?? "").toLowerCase().includes(s) ||
-        (a.hostname ?? "").toLowerCase().includes(s) ||
-        (a.manufacturer ?? "").toLowerCase().includes(s) ||
-        (a.model ?? "").toLowerCase().includes(s)
-      );
-    }
-
-    return Promise.all(assets.map(async (a: any) => {
+    const rows = await Promise.all(assets.map(async (a: any) => {
       const org = a.organizationId ? await ctx.db.get(a.organizationId) : null;
       const responsible = a.responsibleUserId ? await ctx.db.get(a.responsibleUserId) : null;
-      return { ...a, organization: org, responsible };
+      const entry: any = a.entryId ? await ctx.db.get(a.entryId) : null;
+      const supplier: any = entry?.supplierId ? await ctx.db.get(entry.supplierId) : null;
+      const invoiceDate = entry?.invoiceDate ?? null;
+      const invoiceMonth = invoiceDate
+        ? new Date(`${invoiceDate}T00:00:00`).toLocaleDateString("pt-BR", { month: "long" }).toLocaleLowerCase("pt-BR")
+        : null;
+      return {
+        ...a,
+        organization: org,
+        responsible,
+        sourceEntry: entry ? {
+          entryNumber: entry.entryNumber,
+          invoiceNumber: entry.invoiceNumber ?? null,
+          invoiceDate,
+          invoiceMonth,
+          supplierName: supplier?.name ?? null,
+        } : null,
+      };
     }));
+
+    if (!args.search?.trim()) return rows;
+    const tokens = args.search.toLocaleLowerCase("pt-BR").split(/\s+/).filter(Boolean);
+    return rows.filter((a: any) => {
+      const searchable = [
+        a.patrimonyNumber, a.serialNumber, a.hostname, a.manufacturer, a.model,
+        a.sourceEntry?.entryNumber, a.sourceEntry?.invoiceNumber,
+        a.sourceEntry?.invoiceDate, a.sourceEntry?.invoiceMonth, a.sourceEntry?.supplierName,
+      ].filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
+      return tokens.every((token) => searchable.includes(token));
+    });
   },
 });
 
@@ -122,6 +139,7 @@ export const get = query({
     const responsible = asset.responsibleUserId ? await ctx.db.get(asset.responsibleUserId) : null;
     const location = asset.storageLocationId ? await ctx.db.get(asset.storageLocationId) : null;
     const sourceEntry: any = asset.entryId ? await ctx.db.get(asset.entryId) : null;
+    const sourceSupplier: any = sourceEntry?.supplierId ? await ctx.db.get(sourceEntry.supplierId) : null;
 
     // Get installed parts
     const parts = await ctx.db
@@ -161,8 +179,25 @@ export const get = query({
       .order("desc")
       .take(100);
     const histWithDetails = await Promise.all(history.map(async (h: any) => {
-      const user = await ctx.db.get(h.userId);
-      return { ...h, user };
+      const [user, previousOrganization, newOrganization, previousResponsible, newResponsible, previousLocation, newLocation] = await Promise.all([
+        ctx.db.get(h.userId),
+        h.previousOrganizationId ? ctx.db.get(h.previousOrganizationId) : null,
+        h.newOrganizationId ? ctx.db.get(h.newOrganizationId) : null,
+        h.previousResponsibleUserId ? ctx.db.get(h.previousResponsibleUserId) : null,
+        h.newResponsibleUserId ? ctx.db.get(h.newResponsibleUserId) : null,
+        h.previousStorageLocationId ? ctx.db.get(h.previousStorageLocationId) : null,
+        h.newStorageLocationId ? ctx.db.get(h.newStorageLocationId) : null,
+      ]);
+      return {
+        ...h,
+        user,
+        previousOrganizationName: (previousOrganization as any)?.name ?? null,
+        newOrganizationName: (newOrganization as any)?.name ?? null,
+        previousResponsibleName: (previousResponsible as any)?.name ?? null,
+        newResponsibleName: (newResponsible as any)?.name ?? null,
+        previousStorageLocationName: (previousLocation as any)?.name ?? null,
+        newStorageLocationName: (newLocation as any)?.name ?? null,
+      };
     }));
 
     return {
@@ -176,6 +211,7 @@ export const get = query({
         invoiceNumber: sourceEntry.invoiceNumber ?? null,
         invoiceDate: sourceEntry.invoiceDate ?? null,
         receivedAt: sourceEntry.receivedAt,
+        supplierName: sourceSupplier?.name ?? null,
         status: sourceEntry.status,
       } : null,
       parts: partsWithDetails,
@@ -406,8 +442,12 @@ export const listUnlinkedEntryUnits = query({
       const item: any = await ctx.db.get(unit.entryItemId);
       const product: any = item ? await ctx.db.get(item.productId) : null;
       const location: any = unit.locationId ? await ctx.db.get(unit.locationId) : null;
+      const supplier: any = entry.supplierId ? await ctx.db.get(entry.supplierId) : null;
       return {
         _id: unit._id,
+        entryId: unit.entryId,
+        entryItemId: unit.entryItemId,
+        productId: unit.productId,
         patrimonyNumber: unit.patrimonyNumber ?? null,
         serialNumber: unit.serialNumber ?? null,
         manufacturer: unit.manufacturer ?? null,
@@ -416,6 +456,7 @@ export const listUnlinkedEntryUnits = query({
         invoiceNumber: entry.invoiceNumber ?? null,
         invoiceDate: entry.invoiceDate ?? null,
         receivedAt: entry.receivedAt,
+        supplierName: supplier?.name ?? null,
         productName: product?.name ?? "Produto não encontrado",
         productManufacturer: product?.manufacturer ?? null,
         productModel: product?.model ?? null,
@@ -427,23 +468,18 @@ export const listUnlinkedEntryUnits = query({
 });
 
 /**
- * Cria o cadastro individual do equipamento a partir de uma unidade recebida,
- * ou associa a unidade a um equipamento que já exista com o mesmo patrimônio
- * ou número de série. A operação é idempotente e não toca no estoque.
+ * Compartilha a criação/associação idempotente entre o cadastro unitário e o
+ * cadastro em lote. O cache evita reler todo o parque para cada unidade.
+ * Esta operação não altera saldos, lotes ou movimentações de estoque.
  */
-export const createFromEntryUnit = mutation({
-  args: {
-    entryItemUnitId: v.id("entryItemUnits"),
-    assetType: v.union(
-      v.literal("desktop"), v.literal("notebook"), v.literal("monitor"),
-      v.literal("server"), v.literal("printer"), v.literal("switch"),
-      v.literal("router"), v.literal("access_point"), v.literal("ups"),
-      v.literal("storage"), v.literal("phone"), v.literal("other")
-    ),
-  },
-  handler: async (ctx, args) => {
-    const { userId } = await requireManagerOrAdmin(ctx);
-    const unit: any = await ctx.db.get(args.entryItemUnitId);
+async function createOrLinkAssetFromEntryUnit(
+  ctx: any,
+  userId: any,
+  entryItemUnitId: any,
+  assetType: any,
+  knownAssets?: any[],
+) {
+    const unit: any = await ctx.db.get(entryItemUnitId);
     if (!unit) throw new Error("Unidade recebida não encontrada.");
     const entry: any = await ctx.db.get(unit.entryId);
     if (!entry || entry.status !== "confirmed" || entry.materialType !== "permanent") {
@@ -470,7 +506,7 @@ export const createFromEntryUnit = mutation({
     // O catálogo de equipamentos é pequeno em relação ao estoque. A busca
     // normalizada evita duplicidade quando registros legados têm diferenças
     // apenas de maiúsculas/minúsculas ou espaços.
-    const allAssets: any[] = await ctx.db.query("assets").collect();
+    const allAssets: any[] = knownAssets ?? await ctx.db.query("assets").collect();
     const normalizeIdentifier = (value?: string) => (value ?? "").trim().toLocaleUpperCase("pt-BR");
     const byPatrimony = patrimonyNumber
       ? allAssets.find((asset) => normalizeIdentifier(asset.patrimonyNumber) === normalizeIdentifier(patrimonyNumber)) ?? null
@@ -521,11 +557,15 @@ export const createFromEntryUnit = mutation({
       if (!existing.organizationId && organizationId) patch.organizationId = organizationId;
       if (!existing.observation) patch.observation = observation;
       await ctx.db.patch(existing._id, patch);
+      const cachedExisting = allAssets.find((asset) => asset._id === existing._id);
+      if (cachedExisting) Object.assign(cachedExisting, patch);
       assetId = existing._id;
       await ctx.db.insert("assetHistory", {
         assetId,
         eventType: "linked_from_entry",
         userId,
+        newOrganizationId: organizationId,
+        newStorageLocationId: unit.locationId,
         observation: `Cadastro existente associado à unidade da entrada ${entry.entryNumber}.`,
         timestamp: now,
       });
@@ -541,7 +581,7 @@ export const createFromEntryUnit = mutation({
         entryId: entry._id,
         entryItemId: unit.entryItemId,
         entryItemUnitId: unit._id,
-        assetType: args.assetType,
+        assetType: assetType,
         manufacturer,
         model,
         organizationId,
@@ -553,11 +593,14 @@ export const createFromEntryUnit = mutation({
         createdAt: now,
         updatedAt: now,
       });
+      allAssets.push({ _id: assetId, patrimonyNumber, serialNumber, assetType, manufacturer, model });
       await ctx.db.insert("assetHistory", {
         assetId,
         eventType: "created",
         userId,
         newStatus: "active",
+        newOrganizationId: organizationId,
+        newStorageLocationId: unit.locationId,
         observation: `Equipamento cadastrado a partir da entrada ${entry.entryNumber}. O vínculo não representa tombamento oficial.`,
         timestamp: now,
       });
@@ -570,6 +613,54 @@ export const createFromEntryUnit = mutation({
 
     await ctx.db.patch(unit._id, { assetId });
     return assetId;
+}
+
+/** Cadastra/associa uma única unidade recebida. */
+export const createFromEntryUnit = mutation({
+  args: {
+    entryItemUnitId: v.id("entryItemUnits"),
+    assetType: v.union(
+      v.literal("desktop"), v.literal("notebook"), v.literal("monitor"),
+      v.literal("server"), v.literal("printer"), v.literal("switch"),
+      v.literal("router"), v.literal("access_point"), v.literal("ups"),
+      v.literal("storage"), v.literal("phone"), v.literal("other")
+    ),
+  },
+  handler: async (ctx, args) => {
+    const { userId } = await requireManagerOrAdmin(ctx);
+    return createOrLinkAssetFromEntryUnit(ctx, userId, args.entryItemUnitId, args.assetType);
+  },
+});
+
+/**
+ * Processa até 100 unidades em uma única mutation. Se uma unidade falhar na
+ * validação, a transação inteira é revertida pelo Convex: não há lote parcial.
+ */
+export const createFromEntryUnitsBatch = mutation({
+  args: {
+    units: v.array(v.object({
+      entryItemUnitId: v.id("entryItemUnits"),
+      assetType: v.union(
+        v.literal("desktop"), v.literal("notebook"), v.literal("monitor"),
+        v.literal("server"), v.literal("printer"), v.literal("switch"),
+        v.literal("router"), v.literal("access_point"), v.literal("ups"),
+        v.literal("storage"), v.literal("phone"), v.literal("other")
+      ),
+    })),
+  },
+  handler: async (ctx, args) => {
+    const { userId } = await requireManagerOrAdmin(ctx);
+    if (args.units.length === 0) throw new Error("Selecione ao menos um equipamento.");
+    if (args.units.length > 100) throw new Error("O cadastro em lote aceita até 100 unidades por operação.");
+    const ids = args.units.map((unit) => unit.entryItemUnitId);
+    if (new Set(ids).size !== ids.length) throw new Error("A seleção contém unidades duplicadas.");
+
+    const knownAssets = await ctx.db.query("assets").collect();
+    const assetIds: any[] = [];
+    for (const unit of args.units) {
+      assetIds.push(await createOrLinkAssetFromEntryUnit(ctx, userId, unit.entryItemUnitId, unit.assetType, knownAssets));
+    }
+    return { processed: assetIds.length, assetIds };
   },
 });
 
@@ -740,6 +831,7 @@ export const assign = mutation({
     assetId: v.id("assets"),
     responsibleUserId: v.optional(v.id("users")),
     organizationId: v.optional(v.id("organizations")),
+    storageLocationId: v.optional(v.id("storageLocations")),
     observation: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -750,21 +842,28 @@ export const assign = mutation({
     const now = Date.now();
     const previousResponsible = asset.responsibleUserId;
     const previousOrg = asset.organizationId;
+    const previousLocation = asset.storageLocationId;
+    const newResponsible = args.responsibleUserId ?? asset.responsibleUserId;
+    const newOrganization = args.organizationId ?? asset.organizationId;
+    const newLocation = args.storageLocationId ?? asset.storageLocationId;
 
     await ctx.db.patch(args.assetId, {
-      responsibleUserId: args.responsibleUserId || undefined,
-      organizationId: args.organizationId || undefined,
+      responsibleUserId: newResponsible,
+      organizationId: newOrganization,
+      storageLocationId: newLocation,
       updatedAt: now,
     });
 
     await ctx.db.insert("assetHistory", {
       assetId: args.assetId,
-      eventType: "assigned",
+      eventType: previousOrg !== newOrganization || previousLocation !== newLocation ? "relocated" : "assigned",
       userId,
       previousOrganizationId: previousOrg || undefined,
-      newOrganizationId: args.organizationId || asset.organizationId || undefined,
+      newOrganizationId: newOrganization || undefined,
       previousResponsibleUserId: previousResponsible || undefined,
-      newResponsibleUserId: args.responsibleUserId || asset.responsibleUserId || undefined,
+      newResponsibleUserId: newResponsible || undefined,
+      previousStorageLocationId: previousLocation || undefined,
+      newStorageLocationId: newLocation || undefined,
       observation: args.observation || undefined,
       timestamp: now,
     });
@@ -787,6 +886,7 @@ export const transfer = mutation({
     assetId: v.id("assets"),
     organizationId: v.id("organizations"),
     storageLocationId: v.optional(v.id("storageLocations")),
+    responsibleUserId: v.optional(v.id("users")),
     observation: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -795,10 +895,13 @@ export const transfer = mutation({
     if (!asset) throw new Error("Equipamento não encontrado");
 
     const now = Date.now();
+    const newLocation = args.storageLocationId ?? asset.storageLocationId;
+    const newResponsible = args.responsibleUserId ?? asset.responsibleUserId;
 
     await ctx.db.patch(args.assetId, {
       organizationId: args.organizationId,
-      storageLocationId: args.storageLocationId || asset.storageLocationId,
+      storageLocationId: newLocation,
+      responsibleUserId: newResponsible,
       updatedAt: now,
     });
 
@@ -808,6 +911,10 @@ export const transfer = mutation({
       userId,
       previousOrganizationId: asset.organizationId || undefined,
       newOrganizationId: args.organizationId,
+      previousResponsibleUserId: asset.responsibleUserId || undefined,
+      newResponsibleUserId: newResponsible || undefined,
+      previousStorageLocationId: asset.storageLocationId || undefined,
+      newStorageLocationId: newLocation || undefined,
       observation: args.observation || undefined,
       timestamp: now,
     });

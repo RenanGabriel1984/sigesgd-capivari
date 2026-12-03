@@ -47,9 +47,10 @@ describe("integração entre recebimento e cadastro de equipamentos", () => {
   it("oferece a associação na tela de equipamentos e mostra a origem da entrada", () => {
     const page = read("src/pages/Assets.tsx");
     const detail = read("src/components/EntryDetailsDialog.tsx");
-    expect(page).toContain("Equipamentos recebidos ainda não vinculados");
+    expect(page).toContain("Recebimentos de equipamentos pendentes");
     expect(page).toContain("Cadastrar / associar");
-    expect(page).toContain("api.assets.createFromEntryUnit");
+    expect(page).toContain("api.assets.createFromEntryUnitsBatch");
+    expect(page).toContain("handleRegisterEntryItemBatch");
     expect(detail).toContain("Abrir cadastro do equipamento");
     expect(detail).toContain("Data de incorporação:");
   });

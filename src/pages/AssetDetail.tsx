@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
+import { roleHasPermission, type AppRole } from "@/lib/rbac";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { AppShell } from "@/components/AppShell";
@@ -56,10 +58,14 @@ export default function AssetDetailPage() {
   const [showAssign, setShowAssign] = useState(false);
   const [assignUserId, setAssignUserId] = useState("");
   const [assignOrgId, setAssignOrgId] = useState("");
+  const [assignLocationId, setAssignLocationId] = useState("");
   const [assignObs, setAssignObs] = useState("");
 
-  const users = useQuery(api.users.listUserOptions);
-  const orgs = useQuery(api.organizations.listActive);
+  const { user } = useAuth();
+  const canManageEquipment = roleHasPermission(user?.role as AppRole | undefined, "equipment.manage");
+  const users = useQuery(api.users.listUserOptions, canManageEquipment ? {} : "skip");
+  const orgs = useQuery(api.organizations.listActive, canManageEquipment ? {} : "skip");
+  const locations = useQuery(api.storageLocations.listActive, canManageEquipment ? {} : "skip");
 
   if (!asset) return <AppShell><div className="flex items-center justify-center min-h-screen"><p className="text-muted-foreground">Carregando...</p></div></AppShell>;
 
@@ -78,10 +84,11 @@ export default function AssetDetailPage() {
         assetId: asset._id as Id<"assets">,
         responsibleUserId: (assignUserId as Id<"users">) || undefined,
         organizationId: (assignOrgId as Id<"organizations">) || undefined,
+        storageLocationId: (assignLocationId as Id<"storageLocations">) || undefined,
         observation: assignObs || undefined,
       });
       toast.success("Atribuição atualizada");
-      setShowAssign(false); setAssignUserId(""); setAssignOrgId(""); setAssignObs("");
+      setShowAssign(false); setAssignUserId(""); setAssignOrgId(""); setAssignLocationId(""); setAssignObs("");
     } catch (e: any) { toast.error(e.message); }
   };
 
@@ -98,10 +105,12 @@ export default function AssetDetailPage() {
               {asset.manufacturer} {asset.model} — {ASSET_TYPE_LABELS[asset.assetType] ?? asset.assetType}
             </p>
           </div>
-          <div className="ml-auto flex gap-2">
-            <Button variant="outline" onClick={() => setShowAssign(true)} className="gap-2"><ArrowRightLeft className="h-4 w-4" /> Atribuir</Button>
-            <Button variant="outline" onClick={() => setShowStatus(true)} className="gap-2"><Settings className="h-4 w-4" /> Status</Button>
-          </div>
+          {canManageEquipment && (
+            <div className="ml-auto flex gap-2">
+              <Button variant="outline" onClick={() => { setAssignUserId(asset.responsibleUserId ?? ""); setAssignOrgId(asset.organizationId ?? ""); setAssignLocationId(asset.storageLocationId ?? ""); setShowAssign(true); }} className="gap-2"><ArrowRightLeft className="h-4 w-4" /> Atribuir / transferir</Button>
+              <Button variant="outline" onClick={() => setShowStatus(true)} className="gap-2"><Settings className="h-4 w-4" /> Status</Button>
+            </div>
+          )}
         </div>
 
         <Tabs value={tab} onValueChange={setTab}>
@@ -135,6 +144,7 @@ export default function AssetDetailPage() {
                       {asset.sourceEntry.invoiceNumber ? `NF ${asset.sourceEntry.invoiceNumber}` : "Sem número de NF"}
                       {asset.sourceEntry.invoiceDate ? ` · Emissão ${asset.sourceEntry.invoiceDate}` : ""}
                       {asset.sourceEntry.receivedAt ? ` · Recebimento ${new Date(asset.sourceEntry.receivedAt).toLocaleDateString("pt-BR")}` : ""}
+                      {asset.sourceEntry.supplierName ? ` · Fornecedor ${asset.sourceEntry.supplierName}` : ""}
                     </p>
                     <p className="text-xs text-muted-foreground">O vínculo identifica a origem do equipamento e não representa tombamento oficial.</p>
                   </div>}
@@ -152,14 +162,33 @@ export default function AssetDetailPage() {
                   <Table>
                     <TableHeader><TableRow><TableHead>Data</TableHead><TableHead>Evento</TableHead><TableHead>Usuário</TableHead><TableHead>Detalhes</TableHead></TableRow></TableHeader>
                     <TableBody>
-                      {asset.history.map((h: any) => (
-                        <TableRow key={h._id}>
-                          <TableCell className="text-sm">{new Date(h.timestamp).toLocaleDateString("pt-BR")}</TableCell>
-                          <TableCell><Badge variant="outline">{HISTORY_LABELS[h.eventType] ?? h.eventType}</Badge></TableCell>
-                          <TableCell className="text-sm">{h.user?.name ?? "—"}</TableCell>
-                          <TableCell className="text-sm text-muted-foreground">{h.observation ?? "—"}</TableCell>
-                        </TableRow>
-                      ))}
+                      {asset.history.map((h: any) => {
+                        const transitions = [
+                          h.previousOrganizationName || h.newOrganizationName
+                            ? `Secretaria: ${h.previousOrganizationName ?? "—"} → ${h.newOrganizationName ?? "—"}`
+                            : null,
+                          h.previousStorageLocationName || h.newStorageLocationName
+                            ? `Local: ${h.previousStorageLocationName ?? "—"} → ${h.newStorageLocationName ?? "—"}`
+                            : null,
+                          h.previousResponsibleName || h.newResponsibleName
+                            ? `Responsável: ${h.previousResponsibleName ?? "—"} → ${h.newResponsibleName ?? "—"}`
+                            : null,
+                        ].filter((detail): detail is string => Boolean(detail));
+                        return (
+                          <TableRow key={h._id}>
+                            <TableCell className="text-sm">{new Date(h.timestamp).toLocaleDateString("pt-BR")}</TableCell>
+                            <TableCell><Badge variant="outline">{HISTORY_LABELS[h.eventType] ?? h.eventType}</Badge></TableCell>
+                            <TableCell className="text-sm">{h.user?.name ?? "—"}</TableCell>
+                            <TableCell className="text-sm text-muted-foreground">
+                              <div className="space-y-1">
+                                {transitions.map((detail: string, index: number) => <p key={index} className="font-medium text-foreground">{detail}</p>)}
+                                {h.observation && <p>{h.observation}</p>}
+                                {!transitions.length && !h.observation && "—"}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
                 )}
@@ -268,15 +297,22 @@ export default function AssetDetailPage() {
               <div>
                 <Label>Responsável</Label>
                 <select className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={assignUserId} onChange={(e) => setAssignUserId(e.target.value)}>
-                  <option value="">Nenhum</option>
+                  <option value="">Manter atual</option>
                   {(users ?? []).filter((u: any) => u.active !== false).map((u: any) => <option key={u._id} value={u._id}>{u.name ?? "Usuário"}</option>)}
                 </select>
               </div>
               <div>
                 <Label>Secretaria</Label>
                 <select className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={assignOrgId} onChange={(e) => setAssignOrgId(e.target.value)}>
-                  <option value="">Nenhuma</option>
+                  <option value="">Manter atual</option>
                   {(Array.isArray(orgs) ? orgs : []).map((o: any) => <option key={o._id} value={o._id}>{o.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <Label>Localização física</Label>
+                <select className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={assignLocationId} onChange={(e) => setAssignLocationId(e.target.value)}>
+                  <option value="">Manter localização atual</option>
+                  {(locations ?? []).filter((location: any) => location.active !== false).map((location: any) => <option key={location._id} value={location._id}>{location.name}</option>)}
                 </select>
               </div>
               <div><Label>Observação</Label><Textarea className="mt-1" value={assignObs} onChange={(e) => setAssignObs(e.target.value)} /></div>
