@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  BACKUP_BIGINT_MARKER,
+  normalizeBackupValue,
+} from "@/lib/backup-serialization";
+import {
   createSqlBackup,
   createSqlBackupFileName,
   type BackupSnapshot,
@@ -28,6 +32,21 @@ const snapshot: BackupSnapshot = {
 };
 
 describe("exportação SQL do SIGESGD", () => {
+  it("normaliza BigInt aninhado sem perder a representação decimal", () => {
+    const normalized = normalizeBackupValue({
+      counter: 9223372036854775807n,
+      nested: [{ amount: -12345678901234567890n }],
+      ordinaryNumber: 123,
+    });
+
+    expect(normalized).toEqual({
+      counter: { [BACKUP_BIGINT_MARKER]: "9223372036854775807" },
+      nested: [{ amount: { [BACKUP_BIGINT_MARKER]: "-12345678901234567890" } }],
+      ordinaryNumber: 123,
+    });
+    expect(() => JSON.stringify(normalized)).not.toThrow();
+  });
+
   it("preserva os documentos completos como JSONB e inclui os metadados de versão", () => {
     const sql = createSqlBackup(snapshot, {
       appVersion: "0.7.0",
@@ -66,7 +85,7 @@ describe("exportação SQL do SIGESGD", () => {
       deployment: "savory-sockeye-292",
     });
 
-    expect(filename).toMatch(/^SIGESGD-backup-SQL_savory-sockeye-292_v0\.7\.0_build-d34e5eed_.*\.sql$/);
+    expect(filename).toMatch(/^SIGESGD-backup-SQL_savory-sockeye-292_v0\\.7\\.0_build-d34e5eed_.*\\.sql$/);
   });
 
   it("rejeita snapshot vazio ou documento sem identificadores", () => {
