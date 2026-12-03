@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  BACKUP_BIGINT_MARKER,
+  normalizeBackupValue,
+} from "@/lib/backup-serialization";
+import {
   createSqlBackup,
   createSqlBackupFileName,
   type BackupSnapshot,
@@ -28,6 +32,47 @@ const snapshot: BackupSnapshot = {
 };
 
 describe("exportação SQL do SIGESGD", () => {
+  it("normaliza BigInt aninhado sem perder a representação decimal", () => {
+    const normalized = normalizeBackupValue({
+      counter: 9223372036854775807n,
+      nested: [{ amount: -12345678901234567890n }],
+      ordinaryNumber: 123,
+    });
+
+    expect(normalized).toEqual({
+      counter: { [BACKUP_BIGINT_MARKER]: "9223372036854775807" },
+      nested: [{ amount: { [BACKUP_BIGINT_MARKER]: "-12345678901234567890" } }],
+      ordinaryNumber: 123,
+    });
+    expect(() => JSON.stringify(normalized)).not.toThrow();
+  });
+
+  it("gera SQL com BigInt convertido em marcador JSON sem perder precisão", () => {
+    const safeSnapshot: BackupSnapshot = {
+      ...snapshot,
+      tables: [
+        {
+          tableName: "products",
+          documents: [
+            {
+              _id: "products:bigint",
+              _creationTime: 1234,
+              counter: normalizeBackupValue(9223372036854775807n),
+            },
+          ],
+        },
+      ],
+    };
+
+    const sql = createSqlBackup(safeSnapshot, {
+      appVersion: "0.7.0",
+      appBuild: "d34e5eed",
+      deployment: "savory-sockeye-292",
+    });
+
+    expect(sql).toContain('"__sigesgd_backup_bigint__":"9223372036854775807"');
+  });
+
   it("preserva os documentos completos como JSONB e inclui os metadados de versão", () => {
     const sql = createSqlBackup(snapshot, {
       appVersion: "0.7.0",

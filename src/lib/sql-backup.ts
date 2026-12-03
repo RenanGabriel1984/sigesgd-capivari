@@ -48,6 +48,8 @@ function safeFilePart(value: string): string {
 
 /**
  * Gera um dump lógico PostgreSQL com os documentos Convex preservados em JSONB.
+ * Valores BigInt são representados como objeto JSON com a chave
+ * __sigesgd_backup_bigint__ e o valor decimal em texto, sem perda de precisão.
  * Não produz um backup importável por npx convex import e não inclui os bytes
  * de arquivos do Convex Storage; use o ZIP nativo do Convex para restauração.
  */
