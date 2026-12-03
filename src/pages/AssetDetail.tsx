@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
+import { roleHasPermission, type AppRole } from "@/lib/rbac";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { AppShell } from "@/components/AppShell";
@@ -59,9 +61,11 @@ export default function AssetDetailPage() {
   const [assignLocationId, setAssignLocationId] = useState("");
   const [assignObs, setAssignObs] = useState("");
 
-  const users = useQuery(api.users.listUserOptions);
-  const orgs = useQuery(api.organizations.listActive);
-  const locations = useQuery(api.storageLocations.listActive);
+  const { user } = useAuth();
+  const canManageEquipment = roleHasPermission(user?.role as AppRole | undefined, "equipment.manage");
+  const users = useQuery(api.users.listUserOptions, canManageEquipment ? {} : "skip");
+  const orgs = useQuery(api.organizations.listActive, canManageEquipment ? {} : "skip");
+  const locations = useQuery(api.storageLocations.listActive, canManageEquipment ? {} : "skip");
 
   if (!asset) return <AppShell><div className="flex items-center justify-center min-h-screen"><p className="text-muted-foreground">Carregando...</p></div></AppShell>;
 
@@ -101,10 +105,12 @@ export default function AssetDetailPage() {
               {asset.manufacturer} {asset.model} — {ASSET_TYPE_LABELS[asset.assetType] ?? asset.assetType}
             </p>
           </div>
-          <div className="ml-auto flex gap-2">
-            <Button variant="outline" onClick={() => { setAssignUserId(asset.responsibleUserId ?? ""); setAssignOrgId(asset.organizationId ?? ""); setAssignLocationId(asset.storageLocationId ?? ""); setShowAssign(true); }} className="gap-2"><ArrowRightLeft className="h-4 w-4" /> Atribuir / transferir</Button>
-            <Button variant="outline" onClick={() => setShowStatus(true)} className="gap-2"><Settings className="h-4 w-4" /> Status</Button>
-          </div>
+          {canManageEquipment && (
+            <div className="ml-auto flex gap-2">
+              <Button variant="outline" onClick={() => { setAssignUserId(asset.responsibleUserId ?? ""); setAssignOrgId(asset.organizationId ?? ""); setAssignLocationId(asset.storageLocationId ?? ""); setShowAssign(true); }} className="gap-2"><ArrowRightLeft className="h-4 w-4" /> Atribuir / transferir</Button>
+              <Button variant="outline" onClick={() => setShowStatus(true)} className="gap-2"><Settings className="h-4 w-4" /> Status</Button>
+            </div>
+          )}
         </div>
 
         <Tabs value={tab} onValueChange={setTab}>

@@ -350,9 +350,11 @@ export default function AssetsPage() {
               {filteredAssets.length} equipamento(s)
             </p>
           </div>
-          <Button onClick={() => setShowNew(true)} className="gap-2">
-            <Plus className="h-4 w-4" /> Novo Equipamento
-          </Button>
+          {canManageEquipment && (
+            <Button onClick={() => setShowNew(true)} className="gap-2">
+              <Plus className="h-4 w-4" /> Novo Equipamento
+            </Button>
+          )}
         </div>
 
         {pendingEntryGroups.length > 0 && (

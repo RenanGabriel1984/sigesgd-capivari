@@ -44,6 +44,9 @@ describe("parque de equipamentos — recebimento em lote e rastreabilidade", () 
     expect(assets).toContain("previousResponsibleUserId: asset.responsibleUserId || undefined");
     expect(assetDetailPage).toContain("h.previousStorageLocationName");
     expect(assetDetailPage).toContain("Atribuir / transferir");
+    expect(assetDetailPage).toContain('roleHasPermission(user?.role as AppRole | undefined, "equipment.manage")');
+    expect(assetDetailPage).toContain("canManageEquipment ? {} : \"skip\"");
+    expect(assetListPage).toContain("{canManageEquipment && (");
   });
 
   it("não transforma o cadastro patrimonial em uma segunda entrada de estoque", () => {
