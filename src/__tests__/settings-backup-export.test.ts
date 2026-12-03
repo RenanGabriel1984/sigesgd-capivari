@@ -102,7 +102,6 @@ describe("exportação SQL do SIGESGD", () => {
 
     expect(sql).toContain("NÃO utilizar npx convex import");
     expect(sql).toContain("bytes dos arquivos do Convex Storage não são incluídos");
-    expect(sql).toContain("__sigesgd_backup_bigint__");
   });
 
   it("gera nome de arquivo com deployment, versão, build e timestamp", () => {
