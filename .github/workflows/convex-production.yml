@@ -8,6 +8,13 @@ name: Convex — publicar funções em PRODUÇÃO (savory-sockeye-292)
 on:
   push:
     branches: [main]
+    # Só publicar quando houver alteração no código/configuração do backend.
+    # Mudanças exclusivamente no frontend não devem disparar convex deploy.
+    paths:
+      - 'src/convex/**'
+      - 'convex/**'
+      - 'convex.json'
+      - 'convex.config.*'
   workflow_dispatch:
     inputs:
       confirmar:
