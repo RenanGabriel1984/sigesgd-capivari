@@ -239,3 +239,40 @@
     max-width: 100vw;
   }
 }
+
+/* ─── Relatório executivo para impressão/PDF ─────────────────────────────── */
+@page {
+  size: A4 portrait;
+  margin: 14mm;
+}
+@media print {
+  html,
+  body {
+    max-width: none !important;
+    overflow: visible !important;
+    background: #fff !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  #consumption-management-report {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #111 !important;
+    font-size: 10pt;
+  }
+  #consumption-management-report > :not(.print-executive-summary) {
+    display: none !important;
+  }
+  #consumption-management-report > .print-executive-summary {
+    display: block !important;
+  }
+  .print-executive-summary section,
+  .print-executive-summary header,
+  .print-executive-summary footer {
+    break-inside: avoid;
+  }
+  .print-executive-summary table {
+    page-break-inside: avoid;
+  }
+}
