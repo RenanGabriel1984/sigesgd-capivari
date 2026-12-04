@@ -168,6 +168,10 @@ describe("Consumo gerencial — cruzamento organizacional", () => {
     expect(component).toContain("exits: group.exits");
     expect(component).toContain("<ResponsiveContainer");
     expect(component).toContain("<BarChart");
+    expect(component).toContain("function handleRankingClick(entry: any)");
+    expect(component).toContain("onClick={handleRankingClick}");
+    expect(component).toContain('setSecretaria(value)');
+    expect(component).toContain('setDepartamento(value)');
     expect(component).not.toContain('const chartUsesQuantity = dimension === "produto"');
     expect(component).not.toContain("currentSummary.quantity");
     expect(component).not.toContain("previousSummary.quantity");

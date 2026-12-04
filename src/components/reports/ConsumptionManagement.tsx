@@ -267,9 +267,35 @@ export function ConsumptionManagement() {
     () => [...currentGroups]
       .sort((a, b) => b.exits - a.exits || a.label.localeCompare(b.label, "pt-BR"))
       .slice(0, 7)
-      .map((group) => ({ label: group.label || "Sem identificação", exits: group.exits })),
-    [currentGroups],
+      .map((group) => ({
+        label: group.label || "Sem identificação",
+        exits: group.exits,
+        filterValue: dimension === "produto" ? group.key : group.key.split("|", 1)[0],
+      })),
+    [currentGroups, dimension],
   );
+
+  function handleRankingClick(entry: any) {
+    if (dimension === "categoria") return;
+    const value = entry?.payload?.filterValue;
+    if (typeof value !== "string" || !value) return;
+    if (dimension === "secretaria") {
+      setSecretaria(value);
+      setDepartamento("all");
+      setUnidade("all");
+      setProduto("all");
+    } else if (dimension === "departamento") {
+      setDepartamento(value);
+      setUnidade("all");
+      setProduto("all");
+    } else if (dimension === "unidade") {
+      setUnidade(value);
+      setProduto("all");
+    } else if (dimension === "produto") {
+      setProduto(value);
+    }
+  }
+
   const periodLabel = data?.periodLabel ?? "Período selecionado";
   const generatedAt = data?.generatedAt ? new Date(data.generatedAt).toLocaleString("pt-BR") : "";
 
@@ -551,7 +577,7 @@ export function ConsumptionManagement() {
                     <div>
                       <CardTitle className="text-base">Onde estão concentradas as saídas?</CardTitle>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Ranking por frequência de retiradas, sem somar unidades de medida diferentes.
+                        Ranking por frequência de retiradas, sem somar unidades de medida diferentes. Selecione uma barra para abrir o detalhamento correspondente.
                       </p>
                     </div>
                     <Select value={dimension} onValueChange={(value) => setDimension(value as Dimension)}>
@@ -576,7 +602,15 @@ export function ConsumptionManagement() {
                             <XAxis type="number" allowDecimals={false} tickLine={false} axisLine={false} />
                             <YAxis dataKey="label" type="category" width={150} tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
                             <Tooltip formatter={(value) => [number(Number(value)), "Saídas"]} />
-                            <Bar dataKey="exits" name="Saídas" fill="var(--primary)" radius={[0, 6, 6, 0]} maxBarSize={24} />
+                            <Bar
+                              dataKey="exits"
+                              name="Saídas"
+                              fill="var(--primary)"
+                              radius={[0, 6, 6, 0]}
+                              maxBarSize={24}
+                              onClick={handleRankingClick}
+                              cursor={dimension === "categoria" ? "default" : "pointer"}
+                            />
                           </BarChart>
                         </ResponsiveContainer>
                       </div>
