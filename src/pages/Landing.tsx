@@ -106,7 +106,7 @@ export default function Landing() {
 
       {/* Hero */}
       <section className="relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-br from-primary/[0.03] via-transparent to-primary/[0.02]" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-primary/[0.03] via-transparent to-primary/[0.02]" />
         <div className="mx-auto max-w-6xl px-4 sm:px-6 py-20 sm:py-28 lg:py-36">
           <motion.div
             initial={{ opacity: 0, y: 30 }}
