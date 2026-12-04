@@ -313,6 +313,15 @@ export const consumptionByOrganization = query({
         ? requestById.get(String(movement.requestId))
         : undefined;
       const attribution = resolveConsumptionOrganizationIds(movement, request);
+      const requestHasOrganization =
+        request?.secretariaId != null ||
+        request?.departamentoId != null ||
+        request?.unidadeId != null;
+      const organizationSource = requestHasOrganization
+        ? "request" as const
+        : attribution.secretariaId || attribution.departamentoId || attribution.unidadeId
+          ? "movement" as const
+          : "unlinked" as const;
       const product = productById.get(String(movement.productId));
       const allocationsForMovement = withdrawalsByMovement.get(String(movement._id)) ?? [];
       let unitCost: number | null = null;
@@ -355,6 +364,7 @@ export const consumptionByOrganization = query({
         secretariaId: attribution.secretariaId,
         departamentoId: attribution.departamentoId,
         unidadeId: attribution.unidadeId,
+        organizationSource,
         secretariaName: attribution.secretariaId
           ? organizationNameById.get(String(attribution.secretariaId)) ?? null
           : null,
