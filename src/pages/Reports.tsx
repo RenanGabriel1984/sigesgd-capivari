@@ -319,14 +319,14 @@ export default function Reports() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Relatórios</h1>
-            <p className="text-sm text-muted-foreground">Consultas e exportação de dados do sistema</p>
+            <p className="text-sm text-muted-foreground">Painel executivo e análises para apoiar o planejamento da SGGD</p>
           </div>
         </div>
 
         <Tabs defaultValue="management">
           <TabsList>
             <TabsTrigger value="management" className="gap-1">
-              <FileBarChart className="h-3.5 w-3.5" /> Gestão de Consumo
+              <FileBarChart className="h-3.5 w-3.5" /> Painel Gerencial
             </TabsTrigger>
             <TabsTrigger value="stock" className="gap-1">
               <Package className="h-3.5 w-3.5" /> Posição de Estoque

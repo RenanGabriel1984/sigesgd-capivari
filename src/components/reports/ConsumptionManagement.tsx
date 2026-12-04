@@ -21,15 +21,28 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  AlertTriangle,
   ArrowUpRight,
   Building2,
+  CheckCircle2,
+  CircleDollarSign,
   Download,
   FileSpreadsheet,
+  Package,
   Printer,
   Share2,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
 
@@ -87,19 +100,19 @@ function groupDetails(rows: HierarchyRow[], dimension: Dimension) {
     let label = "";
     if (dimension === "secretaria") {
       key = filterKey(row.secretariaId) + "|" + row.secretariaName;
-      label = row.secretariaName;
+      label = row.secretariaName ?? "Sem vínculo organizacional";
     } else if (dimension === "departamento") {
       key = filterKey(row.departamentoId) + "|" + row.departamentoName;
-      label = row.departamentoName;
+      label = row.departamentoName ?? "Sem departamento vinculado";
     } else if (dimension === "unidade") {
       key = filterKey(row.unidadeId) + "|" + row.unidadeName;
-      label = row.unidadeName;
+      label = row.unidadeName ?? "Sem unidade vinculada";
     } else if (dimension === "produto") {
       key = row.productId;
       label = row.productName;
     } else {
-      key = row.categoryName;
-      label = row.categoryName;
+      key = filterKey(row.categoryName);
+      label = row.categoryName ?? "Sem categoria";
     }
     const group = groups.get(key) ?? {
       key,
@@ -206,6 +219,14 @@ export function ConsumptionManagement() {
   );
   const currentSummary = useMemo(() => summarize(currentRows), [currentRows]);
   const previousSummary = useMemo(() => summarize(previousRows), [previousRows]);
+  const secretariasAtendidas = useMemo(
+    () => new Set(currentRows.flatMap((row) => row.secretariaId ? [String(row.secretariaId)] : [])).size,
+    [currentRows],
+  );
+  const saidasSemSecretaria = useMemo(
+    () => currentRows.reduce((sum, row) => sum + (row.secretariaId ? 0 : row.exitCount), 0),
+    [currentRows],
+  );
 
   const currentGroups = useMemo(() => groupDetails(currentRows, dimension), [currentRows, dimension]);
   const previousGroups = useMemo(() => groupDetails(previousRows, dimension), [previousRows, dimension]);
@@ -241,8 +262,14 @@ export function ConsumptionManagement() {
     }).sort((a, b) => (dimension === "produto" ? b.quantity - a.quantity : b.exits - a.exits) || a.label.localeCompare(b.label, "pt-BR"));
   }, [currentGroups, previousGroups]);
 
-  const chartUsesQuantity = dimension === "produto";
-  const maxChartQuantity = Math.max(1, ...currentGroups.slice(0, 7).map((row) => chartUsesQuantity ? row.quantity : row.exits));
+  // O ranking compara frequência de saídas, nunca soma unidades de medida diferentes.
+  const rankingData = useMemo(
+    () => [...currentGroups]
+      .sort((a, b) => b.exits - a.exits || a.label.localeCompare(b.label, "pt-BR"))
+      .slice(0, 7)
+      .map((group) => ({ label: group.label || "Sem identificação", exits: group.exits })),
+    [currentGroups],
+  );
   const periodLabel = data?.periodLabel ?? "Período selecionado";
   const generatedAt = data?.generatedAt ? new Date(data.generatedAt).toLocaleString("pt-BR") : "";
 
@@ -339,7 +366,22 @@ export function ConsumptionManagement() {
   }
 
   return (
-    <div className="space-y-4" id="consumption-management-report">
+    <div className="space-y-5" id="consumption-management-report">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <Badge variant="secondary" className="w-fit">Painel gerencial</Badge>
+          <h2 className="text-xl font-semibold tracking-tight">Panorama do consumo</h2>
+          <p className="text-sm text-muted-foreground">
+            Uma leitura rápida das saídas, dos órgãos atendidos e dos custos identificados.
+          </p>
+        </div>
+        {data?.generatedAt ? (
+          <p className="text-xs text-muted-foreground">
+            Atualizado em {new Date(data.generatedAt).toLocaleString("pt-BR")}
+          </p>
+        ) : null}
+      </div>
+
       <Card className="border-border/50 print:hidden">
         <CardContent className="p-4 space-y-3">
           <div className="flex flex-col gap-1">
@@ -434,48 +476,63 @@ export function ConsumptionManagement() {
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-semibold">Visão executiva</h2>
-              <p className="text-xs text-muted-foreground">{periodLabel} · comparação com a janela imediatamente anterior · gerado em {generatedAt}</p>
+              <h3 className="font-semibold">Resumo do período</h3>
+              <p className="text-xs text-muted-foreground">{periodLabel} · comparação com a janela imediatamente anterior</p>
             </div>
             <Badge variant={data.current.withoutHistory ? "secondary" : "outline"}>
-              {data.current.withoutHistory ? "Sem saídas no período" : "Baseada em saídas reais"}
+              {data.current.withoutHistory ? "Sem saídas reais no período" : "Baseado em saídas reais"}
             </Badge>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
             <Card className="border-border/50">
-              <CardHeader className="pb-2"><CardTitle className="text-xs font-medium text-muted-foreground">Produtos distintos consumidos</CardTitle></CardHeader>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <Building2 className="h-4 w-4" /> Secretarias atendidas
+                </CardTitle>
+              </CardHeader>
               <CardContent>
-                <p className="text-2xl font-semibold tabular-nums">{number(currentSummary.products)}</p>
-                <p className="text-xs text-muted-foreground mt-1">Anterior: {number(previousSummary.products)}</p>
+                <p className="text-3xl font-semibold tabular-nums">{number(secretariasAtendidas)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Com saídas vinculadas no período</p>
               </CardContent>
             </Card>
             <Card className="border-border/50">
-              <CardHeader className="pb-2"><CardTitle className="text-xs font-medium text-muted-foreground">Saídas registradas</CardTitle></CardHeader>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <Package className="h-4 w-4" /> Produtos movimentados
+                </CardTitle>
+              </CardHeader>
               <CardContent>
-                <p className="text-2xl font-semibold tabular-nums">{number(currentSummary.exits)}</p>
-                <p className="text-xs text-muted-foreground mt-1">Anterior: {number(previousSummary.exits)} · {percentChange(currentSummary.exits, previousSummary.exits)}</p>
+                <p className="text-3xl font-semibold tabular-nums">{number(currentSummary.products)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Tipos distintos com saída registrada</p>
               </CardContent>
             </Card>
             <Card className="border-border/50">
-              <CardHeader className="pb-2"><CardTitle className="text-xs font-medium text-muted-foreground">Custo identificado</CardTitle></CardHeader>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <TrendingDown className="h-4 w-4" /> Saídas registradas
+                </CardTitle>
+              </CardHeader>
               <CardContent>
-                <p className="text-lg font-semibold tabular-nums">{currency(currentSummary.cost)}</p>
-                <p className="text-xs text-muted-foreground mt-1">Anterior: {currency(previousSummary.cost)} · {currentSummary.unknownCosts} combinação(ões) sem custo confiável</p>
+                <p className="text-3xl font-semibold tabular-nums">{number(currentSummary.exits)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Anterior: {number(previousSummary.exits)}</p>
               </CardContent>
             </Card>
             <Card className="border-border/50">
-              <CardHeader className="pb-2"><CardTitle className="text-xs font-medium text-muted-foreground">Variação no número de saídas</CardTitle></CardHeader>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <CircleDollarSign className="h-4 w-4" /> Custo do consumo
+                </CardTitle>
+              </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-2">
-                  {currentSummary.exits > previousSummary.exits
-                    ? <TrendingUp className="h-5 w-5 text-amber-600" />
-                    : currentSummary.exits < previousSummary.exits
-                    ? <TrendingDown className="h-5 w-5 text-emerald-600" />
-                    : <ArrowUpRight className="h-5 w-5 text-muted-foreground" />}
-                  <p className="text-xl font-semibold tabular-nums">{percentChange(currentSummary.exits, previousSummary.exits)}</p>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">Frequência de retiradas em relação à janela anterior; não mistura unidades de medida.</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {currentSummary.cost === null ? "Não consolidado" : currency(currentSummary.cost)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {currentSummary.unknownCosts > 0
+                    ? `${currentSummary.unknownCosts} combinação(ões) sem custo confiável`
+                    : currentRows.length > 0 ? "Custos identificados nas combinações do filtro" : "Sem saídas para apurar"}
+                </p>
               </CardContent>
             </Card>
           </div>
@@ -488,12 +545,17 @@ export function ConsumptionManagement() {
             </CardContent></Card>
           ) : (
             <>
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 xl:grid-cols-[1.3fr_1fr] gap-4">
                 <Card className="border-border/50">
-                  <CardHeader className="flex flex-row items-center justify-between gap-3">
-                    <CardTitle className="text-sm">Onde está concentrado o consumo?</CardTitle>
+                  <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <CardTitle className="text-base">Onde estão concentradas as saídas?</CardTitle>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Ranking por frequência de retiradas, sem somar unidades de medida diferentes.
+                      </p>
+                    </div>
                     <Select value={dimension} onValueChange={(value) => setDimension(value as Dimension)}>
-                      <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="w-full sm:w-[180px]"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="secretaria">Por Secretaria</SelectItem>
                         <SelectItem value="departamento">Por Departamento</SelectItem>
@@ -503,71 +565,127 @@ export function ConsumptionManagement() {
                       </SelectContent>
                     </Select>
                   </CardHeader>
-                  <CardContent className="space-y-3">
-                    <p className="text-xs text-muted-foreground">
-                      {chartUsesQuantity ? "Quantidade do produto selecionado (unidade de medida identificada)." : "Frequência de saídas por grupo, sem somar unidades de medida diferentes."}
-                    </p>
-                    {currentGroups.slice(0, 7).map((group) => {
-                      const value = chartUsesQuantity ? group.quantity : group.exits;
-                      return (
-                        <div key={group.key} className="space-y-1">
-                          <div className="flex items-center justify-between gap-3 text-xs">
-                            <span className="font-medium truncate">{group.label}</span>
-                            <span className="tabular-nums text-muted-foreground">{number(value)}</span>
-                          </div>
-                          <div className="h-2 rounded-full bg-muted overflow-hidden">
-                            <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(2, value / maxChartQuantity * 100)}%` }} />
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <CardContent>
+                    {rankingData.length === 0 ? (
+                      <p className="py-10 text-center text-sm text-muted-foreground">Não há grupos para apresentar neste recorte.</p>
+                    ) : (
+                      <div className="h-[280px] w-full min-w-0" role="img" aria-label="Gráfico de ranking das saídas por grupo">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={rankingData} layout="vertical" margin={{ top: 6, right: 20, bottom: 6, left: 8 }}>
+                            <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                            <XAxis type="number" allowDecimals={false} tickLine={false} axisLine={false} />
+                            <YAxis dataKey="label" type="category" width={150} tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
+                            <Tooltip formatter={(value) => [number(Number(value)), "Saídas"]} />
+                            <Bar dataKey="exits" name="Saídas" fill="var(--primary)" radius={[0, 6, 6, 0]} maxBarSize={24} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
 
                 <Card className="border-border/50">
-                  <CardHeader><CardTitle className="text-sm">Comparativo com o período anterior</CardTitle></CardHeader>
-                  <CardContent className="p-0">
-                    <div className="overflow-x-auto">
-                      <Table>
-                        <TableHeader><TableRow>
-                          <TableHead>Grupo</TableHead>
-                          <TableHead className="text-right">{dimension === "produto" ? "Qtd. atual" : "Saídas atuais"}</TableHead>
-                          <TableHead className="text-right">{dimension === "produto" ? "Qtd. anterior" : "Saídas anteriores"}</TableHead>
-                          <TableHead className="text-right">Variação</TableHead>
-                          <TableHead className="text-right">Custo atual</TableHead>
-                          <TableHead className="text-right">Custo anterior</TableHead>
-                          <TableHead className="text-right">Var. custo</TableHead>
-                        </TableRow></TableHeader>
-                        <TableBody>
-                          {comparisonRows.slice(0, 8).map((row) => (
-                            <TableRow key={row.key}>
-                              <TableCell className="text-xs font-medium max-w-[160px] truncate">{row.label}</TableCell>
-                              <TableCell className="text-right text-xs tabular-nums">{number(dimension === "produto" ? row.quantity : row.exits)}</TableCell>
-                              <TableCell className="text-right text-xs tabular-nums">{number(dimension === "produto" ? row.previousQuantity : row.previousExits)}</TableCell>
-                              <TableCell className="text-right text-xs">
-                                <span className={(dimension === "produto" ? row.quantity > row.previousQuantity : row.exits > row.previousExits) ? "text-amber-700" : (dimension === "produto" ? row.quantity < row.previousQuantity : row.exits < row.previousExits) ? "text-emerald-700" : "text-muted-foreground"}>
-                                  {row.change}
-                                </span>
-                              </TableCell>
-                              <TableCell className="text-right text-xs whitespace-nowrap">{currency(row.currentCost)}</TableCell>
-                              <TableCell className="text-right text-xs whitespace-nowrap">{currency(row.previousCost)}</TableCell>
-                              <TableCell className="text-right text-xs whitespace-nowrap">{row.costChange}</TableCell>
-                            </TableRow>
-                          ))}
-                          {comparisonRows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground">Sem dados comparáveis.</TableCell></TableRow>}
-                        </TableBody>
-                      </Table>
+                  <CardHeader>
+                    <CardTitle className="text-base">Pontos de atenção</CardTitle>
+                    <p className="text-xs text-muted-foreground">Informações que ajudam a interpretar o resumo.</p>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="flex items-start gap-3">
+                      {currentSummary.exits > previousSummary.exits
+                        ? <TrendingUp className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                        : currentSummary.exits < previousSummary.exits
+                          ? <TrendingDown className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+                          : <ArrowUpRight className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">Variação das saídas: {percentChange(currentSummary.exits, previousSummary.exits)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Comparação com a janela anterior. Aumento ou redução indica mudança na frequência, não necessariamente desperdício ou economia.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      {currentSummary.unknownCosts > 0
+                        ? <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                        : <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">
+                          {currentSummary.unknownCosts > 0 ? "Custos precisam de conferência" : "Custos identificados"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {currentSummary.unknownCosts > 0
+                            ? `${currentSummary.unknownCosts} combinação(ões) sem custo confiável. O painel não trata valores desconhecidos como zero.`
+                            : "Os custos das combinações deste recorte estão disponíveis para consolidação."}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      {saidasSemSecretaria > 0
+                        ? <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                        : <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">
+                          {saidasSemSecretaria > 0 ? `${number(saidasSemSecretaria)} saída(s) sem secretaria vinculada` : "Saídas vinculadas a secretarias"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Registros sem vínculo permanecem sem atribuição; o sistema não presume qual órgão realizou o consumo.
+                        </p>
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
               </div>
 
-              <Card className="border-border/50">
-                <CardHeader>
-                  <CardTitle className="text-sm">Cruzamento por órgão e produto</CardTitle>
-                  <p className="text-xs text-muted-foreground">Detalhamento que permite localizar onde cada material foi consumido e comparar a distribuição entre as áreas administrativas.</p>
-                </CardHeader>
-                <CardContent className="p-0">
+              <details className="group rounded-xl border border-border/60 bg-card">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium">
+                  Comparar com o período anterior
+                  <span className="text-xs text-muted-foreground group-open:hidden">Abrir comparação detalhada</span>
+                  <span className="hidden text-xs text-muted-foreground group-open:inline">Recolher</span>
+                </summary>
+                <div className="border-t border-border/60 p-4">
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader><TableRow>
+                        <TableHead>Grupo</TableHead>
+                        <TableHead className="text-right">{dimension === "produto" ? "Qtd. atual" : "Saídas atuais"}</TableHead>
+                        <TableHead className="text-right">{dimension === "produto" ? "Qtd. anterior" : "Saídas anteriores"}</TableHead>
+                        <TableHead className="text-right">Variação</TableHead>
+                        <TableHead className="text-right">Custo atual</TableHead>
+                        <TableHead className="text-right">Custo anterior</TableHead>
+                        <TableHead className="text-right">Var. custo</TableHead>
+                      </TableRow></TableHeader>
+                      <TableBody>
+                        {comparisonRows.slice(0, 8).map((row) => (
+                          <TableRow key={row.key}>
+                            <TableCell className="max-w-[160px] truncate text-xs font-medium">{row.label}</TableCell>
+                            <TableCell className="text-right text-xs tabular-nums">{number(dimension === "produto" ? row.quantity : row.exits)}</TableCell>
+                            <TableCell className="text-right text-xs tabular-nums">{number(dimension === "produto" ? row.previousQuantity : row.previousExits)}</TableCell>
+                            <TableCell className="text-right text-xs">
+                              <span className={(dimension === "produto" ? row.quantity > row.previousQuantity : row.exits > row.previousExits) ? "text-amber-700" : (dimension === "produto" ? row.quantity < row.previousQuantity : row.exits < row.previousExits) ? "text-emerald-700" : "text-muted-foreground"}>
+                                {row.change}
+                              </span>
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap text-right text-xs">{currency(row.currentCost)}</TableCell>
+                            <TableCell className="whitespace-nowrap text-right text-xs">{currency(row.previousCost)}</TableCell>
+                            <TableCell className="whitespace-nowrap text-right text-xs">{row.costChange}</TableCell>
+                          </TableRow>
+                        ))}
+                        {comparisonRows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground">Sem dados comparáveis.</TableCell></TableRow>}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              </details>
+
+              <details className="group rounded-xl border border-border/60 bg-card">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium">
+                  Detalhamento por secretaria, unidade e produto
+                  <span className="text-xs text-muted-foreground group-open:hidden">Abrir tabela completa</span>
+                  <span className="hidden text-xs text-muted-foreground group-open:inline">Recolher</span>
+                </summary>
+                <div className="border-t border-border/60 p-4">
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    Detalhes dos registros de saída usados no resumo, incluindo unidade de medida, justificativa registrada e custo quando disponível.
+                  </p>
                   <div className="overflow-x-auto">
                     <Table>
                       <TableHeader><TableRow>
@@ -575,7 +693,7 @@ export function ConsumptionManagement() {
                         <TableHead>Departamento</TableHead>
                         <TableHead>Unidade</TableHead>
                         <TableHead>Produto</TableHead>
-                        <TableHead>Unidade</TableHead>
+                        <TableHead>Unidade de medida</TableHead>
                         <TableHead>Justificativa registrada</TableHead>
                         <TableHead className="text-right">Qtd.</TableHead>
                         <TableHead className="text-right">Saídas</TableHead>
@@ -583,24 +701,24 @@ export function ConsumptionManagement() {
                       </TableRow></TableHeader>
                       <TableBody>
                         {currentRows.slice(0, 100).map((row, index) => (
-                          <TableRow key={`${row.secretariaId}|${row.departamentoId}|${row.unidadeId}|${row.productId}|${index}`}>
-                            <TableCell className="text-xs">{row.secretariaName}</TableCell>
-                            <TableCell className="text-xs">{row.departamentoName}</TableCell>
-                            <TableCell className="text-xs">{row.unidadeName}</TableCell>
+                          <TableRow key={String(row.secretariaId ?? "") + "|" + String(row.departamentoId ?? "") + "|" + String(row.unidadeId ?? "") + "|" + row.productId + "|" + index}>
+                            <TableCell className="text-xs">{row.secretariaName ?? "Sem vínculo"}</TableCell>
+                            <TableCell className="text-xs">{row.departamentoName ?? "—"}</TableCell>
+                            <TableCell className="text-xs">{row.unidadeName ?? "—"}</TableCell>
                             <TableCell className="text-xs font-medium">{row.productName}<span className="block text-[10px] text-muted-foreground">{row.categoryName}</span></TableCell>
-                            <TableCell className="text-xs">{row.unitOfMeasure}</TableCell>
-                            <TableCell className="text-xs min-w-[180px]">{row.reason}</TableCell>
+                            <TableCell className="text-xs">{row.unitOfMeasure ?? "—"}</TableCell>
+                            <TableCell className="min-w-[180px] text-xs">{row.reason ?? "—"}</TableCell>
                             <TableCell className="text-right text-xs tabular-nums">{number(row.quantity)}</TableCell>
                             <TableCell className="text-right text-xs tabular-nums">{number(row.exitCount)}</TableCell>
-                            <TableCell className="text-right text-xs whitespace-nowrap">{currency(row.cost)}</TableCell>
+                            <TableCell className="whitespace-nowrap text-right text-xs">{currency(row.cost)}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
                   </div>
-                  {currentRows.length > 100 && <p className="px-4 py-2 text-xs text-muted-foreground">Exibindo as primeiras 100 combinações. A exportação contém todas as linhas filtradas.</p>}
-                </CardContent>
-              </Card>
+                  {currentRows.length > 100 && <p className="pt-3 text-xs text-muted-foreground">Exibindo as primeiras 100 combinações. A exportação contém todas as linhas filtradas.</p>}
+                </div>
+              </details>
             </>
           )}
 
