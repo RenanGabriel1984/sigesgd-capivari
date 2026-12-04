@@ -63,11 +63,19 @@ export function resolveConsumptionOrganizationIds(
     unidadeId?: string | null;
   } | null,
 ): { secretariaId: string | null; departamentoId: string | null; unidadeId: string | null } {
-  const source = request ?? movement;
+  // Solicitações formais continuam sendo a fonte prioritária quando trazem
+  // ao menos um vínculo organizacional. Algumas solicitações legadas existem,
+  // mas não possuem esses campos; nesses casos, preservamos os vínculos que
+  // tenham sido gravados diretamente na movimentação.
+  const requestHasOrganization =
+    request?.secretariaId != null ||
+    request?.departamentoId != null ||
+    request?.unidadeId != null;
+  const source = requestHasOrganization ? request : movement;
   return {
-    secretariaId: source.secretariaId ?? null,
-    departamentoId: source.departamentoId ?? null,
-    unidadeId: source.unidadeId ?? null,
+    secretariaId: source?.secretariaId ?? null,
+    departamentoId: source?.departamentoId ?? null,
+    unidadeId: source?.unidadeId ?? null,
   };
 }
 
