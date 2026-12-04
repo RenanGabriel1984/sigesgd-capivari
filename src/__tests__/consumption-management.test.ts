@@ -146,10 +146,13 @@ describe("Consumo gerencial — cruzamento organizacional", () => {
 
   it("não soma unidades de medida diferentes em indicadores gerenciais globais", () => {
     const component = readFileSync(resolve(__dirname, "../components/reports/ConsumptionManagement.tsx"), "utf8");
-    expect(component).toContain("Produtos distintos consumidos");
-    expect(component).toContain("Frequência de saídas por grupo");
-    expect(component).toContain('const chartUsesQuantity = dimension === "produto"');
-    expect(component).toContain('dimension === "produto" ? row.quantity : row.exits');
+    expect(component).toContain("Produtos movimentados");
+    expect(component).toContain("Ranking por frequência de retiradas, sem somar unidades de medida diferentes.");
+    expect(component).toContain("const rankingData = useMemo(");
+    expect(component).toContain("exits: group.exits");
+    expect(component).toContain("<ResponsiveContainer");
+    expect(component).toContain("<BarChart");
+    expect(component).not.toContain('const chartUsesQuantity = dimension === "produto"');
     expect(component).not.toContain("currentSummary.quantity");
     expect(component).not.toContain("previousSummary.quantity");
   });
