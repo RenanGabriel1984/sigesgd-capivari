@@ -53,6 +53,22 @@ describe("Consumo gerencial — cruzamento organizacional", () => {
     }), "secretaria")).toBe(NO_ORGANIZATION_LABEL);
   });
 
+  it("recupera os vínculos da movimentação quando a solicitação legada não possui estrutura organizacional", () => {
+    expect(resolveConsumptionOrganizationIds({
+      secretariaId: "secretaria-movimento",
+      departamentoId: "departamento-movimento",
+      unidadeId: "unidade-movimento",
+    }, {
+      secretariaId: null,
+      departamentoId: null,
+      unidadeId: null,
+    })).toEqual({
+      secretariaId: "secretaria-movimento",
+      departamentoId: "departamento-movimento",
+      unidadeId: "unidade-movimento",
+    });
+  });
+
   it("mantém a solicitação formal como fonte prioritária quando existir", () => {
     expect(resolveConsumptionOrganizationIds({
       secretariaId: "secretaria-movimento",
