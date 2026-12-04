@@ -100,19 +100,19 @@ function groupDetails(rows: HierarchyRow[], dimension: Dimension) {
     let label = "";
     if (dimension === "secretaria") {
       key = filterKey(row.secretariaId) + "|" + row.secretariaName;
-      label = row.secretariaName;
+      label = row.secretariaName ?? "Sem vínculo organizacional";
     } else if (dimension === "departamento") {
       key = filterKey(row.departamentoId) + "|" + row.departamentoName;
-      label = row.departamentoName;
+      label = row.departamentoName ?? "Sem departamento vinculado";
     } else if (dimension === "unidade") {
       key = filterKey(row.unidadeId) + "|" + row.unidadeName;
-      label = row.unidadeName;
+      label = row.unidadeName ?? "Sem unidade vinculada";
     } else if (dimension === "produto") {
       key = row.productId;
       label = row.productName;
     } else {
-      key = row.categoryName;
-      label = row.categoryName;
+      key = filterKey(row.categoryName);
+      label = row.categoryName ?? "Sem categoria";
     }
     const group = groups.get(key) ?? {
       key,
