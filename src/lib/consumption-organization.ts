@@ -40,6 +40,8 @@ export interface OrganizationalMovement extends ConsumableMovement {
   secretariaId?: string | null;
   departamentoId?: string | null;
   unidadeId?: string | null;
+  /** Fonte efetiva usada para atribuir a hierarquia no relatório. */
+  organizationSource?: "request" | "movement" | "unlinked";
   /** Motivo declarado na solicitação ou observação registrada na saída. */
   reason?: string | null;
   unitOfMeasure?: string | null;
@@ -235,6 +237,7 @@ export interface ConsumptionHierarchyAggregate {
   categoryName: string;
   unitOfMeasure: string;
   reason: string;
+  organizationSource: "request" | "movement" | "unlinked";
   quantity: number;
   exitCount: number;
   cost: number | null;
@@ -266,12 +269,15 @@ export function aggregateConsumptionHierarchy(
     const categoryName = movement.categoryName || "Categoria não identificada";
     const unitOfMeasure = movement.unitOfMeasure || "Unidade não informada";
     const reason = movement.reason?.trim() || "Sem justificativa registrada";
+    const organizationSource = movement.organizationSource ??
+      (movement.secretariaId || movement.departamentoId || movement.unidadeId ? "movement" : "unlinked");
     const identity = [
       movement.secretariaId ?? `name:${secretariaName}`,
       movement.departamentoId ?? `name:${departamentoName}`,
       movement.unidadeId ?? `name:${unidadeName}`,
       movement.productId,
       reason,
+      organizationSource,
     ].join("|");
     const bucket = groups.get(identity) ?? {
       row: {
@@ -286,6 +292,7 @@ export function aggregateConsumptionHierarchy(
         categoryName,
         unitOfMeasure,
         reason,
+        organizationSource,
       },
       quantity: 0,
       exitCount: 0,
