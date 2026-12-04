@@ -55,6 +55,12 @@ function useConsumptionQuery() {
   return useQuery(api.stockIntelligence.consumptionByOrganization, { period: "12m" });
 }
 
+function organizationSourceLabel(source: "request" | "movement" | "unlinked" | undefined): string {
+  if (source === "request") return "Solicitação formal";
+  if (source === "movement") return "Movimentação";
+  return "Sem vínculo registrado";
+}
+
 function currency(value: number | null): string {
   return value === null
     ? "Custo não informado"
@@ -227,6 +233,17 @@ export function ConsumptionManagement() {
     () => currentRows.reduce((sum, row) => sum + (row.secretariaId ? 0 : row.exitCount), 0),
     [currentRows],
   );
+  const organizationSourceCounts = useMemo(
+    () => currentRows.reduce(
+      (counts, row) => {
+        const source = row.organizationSource ?? (row.secretariaId || row.departamentoId || row.unidadeId ? "movement" : "unlinked");
+        counts[source] += row.exitCount;
+        return counts;
+      },
+      { request: 0, movement: 0, unlinked: 0 },
+    ),
+    [currentRows],
+  );
 
   const currentGroups = useMemo(() => groupDetails(currentRows, dimension), [currentRows, dimension]);
   const previousGroups = useMemo(() => groupDetails(previousRows, dimension), [previousRows, dimension]);
@@ -307,6 +324,7 @@ export function ConsumptionManagement() {
       row.productName,
       row.categoryName,
       row.unitOfMeasure,
+      organizationSourceLabel(row.organizationSource),
       row.reason,
       row.quantity,
       row.exitCount,
@@ -337,7 +355,7 @@ export function ConsumptionManagement() {
       ["Nota", data.current.note],
     ]);
     const detailSheet = XLSX.utils.aoa_to_sheet([
-      ["Secretaria", "Departamento", "Unidade", "Produto", "Categoria", "Unidade de medida", "Motivo/observação registrada", "Quantidade", "Saídas", "Custo"],
+      ["Secretaria", "Departamento", "Unidade", "Produto", "Categoria", "Unidade de medida", "Origem do vínculo", "Motivo/observação registrada", "Quantidade", "Saídas", "Custo"],
       ...exportRows(),
     ]);
     const workbook = XLSX.utils.book_new();
@@ -358,7 +376,7 @@ export function ConsumptionManagement() {
       return;
     }
     downloadCSV("detalhamento-gerencial-consumo.csv", [
-      ["Secretaria", "Departamento", "Unidade", "Produto", "Categoria", "Unidade de medida", "Justificativa registrada", "Quantidade", "Saídas", "Custo"],
+      ["Secretaria", "Departamento", "Unidade", "Produto", "Categoria", "Unidade de medida", "Origem do vínculo", "Justificativa registrada", "Quantidade", "Saídas", "Custo"],
       ...exportRows(),
     ]);
     toast.success("CSV exportado.");
@@ -444,6 +462,7 @@ export function ConsumptionManagement() {
           <section className="rounded-lg border p-3">
             <h2 className="text-sm font-semibold">Qualidade e limites dos dados</h2>
             <p className="mt-1 text-xs">Saídas sem Secretaria vinculada: {number(saidasSemSecretaria)}.</p>
+            <p className="mt-1 text-xs">Origem dos vínculos: {number(organizationSourceCounts.request)} por solicitação formal, {number(organizationSourceCounts.movement)} pela movimentação e {number(organizationSourceCounts.unlinked)} sem vínculo registrado.</p>
             <p className="mt-1 text-xs">Combinações sem custo confiável: {number(currentSummary.unknownCosts)}. Valores não informados não são tratados como zero nem estimados.</p>
             <p className="mt-2 text-xs text-muted-foreground">{data.current.note}</p>
           </section>
@@ -723,6 +742,9 @@ export function ConsumptionManagement() {
                         <p className="text-xs text-muted-foreground">
                           Registros sem vínculo permanecem sem atribuição; o sistema não presume qual órgão realizou o consumo.
                         </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Origem identificada: {number(organizationSourceCounts.request)} por solicitação formal · {number(organizationSourceCounts.movement)} pela movimentação · {number(organizationSourceCounts.unlinked)} sem vínculo.
+                        </p>
                       </div>
                     </div>
                   </CardContent>
@@ -786,6 +808,7 @@ export function ConsumptionManagement() {
                         <TableHead>Secretaria</TableHead>
                         <TableHead>Departamento</TableHead>
                         <TableHead>Unidade</TableHead>
+                        <TableHead>Origem do vínculo</TableHead>
                         <TableHead>Produto</TableHead>
                         <TableHead>Unidade de medida</TableHead>
                         <TableHead>Justificativa registrada</TableHead>
@@ -799,6 +822,7 @@ export function ConsumptionManagement() {
                             <TableCell className="text-xs">{row.secretariaName ?? "Sem vínculo"}</TableCell>
                             <TableCell className="text-xs">{row.departamentoName ?? "—"}</TableCell>
                             <TableCell className="text-xs">{row.unidadeName ?? "—"}</TableCell>
+                            <TableCell className="text-xs">{organizationSourceLabel(row.organizationSource)}</TableCell>
                             <TableCell className="text-xs font-medium">{row.productName}<span className="block text-[10px] text-muted-foreground">{row.categoryName}</span></TableCell>
                             <TableCell className="text-xs">{row.unitOfMeasure ?? "—"}</TableCell>
                             <TableCell className="min-w-[180px] text-xs">{row.reason ?? "—"}</TableCell>
