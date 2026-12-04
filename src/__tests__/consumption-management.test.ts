@@ -168,6 +168,13 @@ describe("Consumo gerencial — cruzamento organizacional", () => {
     expect(component).toContain("exits: group.exits");
     expect(component).toContain("<ResponsiveContainer");
     expect(component).toContain("<BarChart");
+    expect(component).toContain('className="print-executive-summary hidden');
+    expect(component).toContain("Relatório Executivo de Consumo");
+    expect(component).toContain("Saídas sem Secretaria vinculada");
+    const printStyles = readFileSync(resolve(__dirname, "../index.css"), "utf8");
+    expect(printStyles).toContain("@page");
+    expect(printStyles).toContain("size: A4 portrait");
+    expect(printStyles).toContain("#consumption-management-report > :not(.print-executive-summary)");
     expect(component).toContain("function handleRankingClick(entry: any)");
     expect(component).toContain("onClick={handleRankingClick}");
     expect(component).toContain('setSecretaria(value)');
