@@ -106,6 +106,27 @@ describe("Consumo gerencial — cruzamento organizacional", () => {
     expect(rows.find((row) => row.secretariaId === "secretaria-2")?.cost).toBe(28);
   });
 
+  it("separa a origem dos vínculos para permitir auditoria sem misturar fontes", () => {
+    const rows = aggregateConsumptionHierarchy([
+      movement({ _id: "formal", organizationSource: "request" }),
+      movement({ _id: "direct", organizationSource: "movement" }),
+      movement({
+        _id: "unlinked",
+        organizationSource: "unlinked",
+        secretariaId: null,
+        secretariaName: null,
+        departamentoId: null,
+        departamentoName: null,
+        unidadeId: null,
+        unidadeName: null,
+      }),
+    ]);
+
+    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => row.organizationSource).sort()).toEqual(["movement", "request", "unlinked"]);
+    expect(rows.find((row) => row.organizationSource === "unlinked")?.secretariaName).toBe(NO_ORGANIZATION_LABEL);
+  });
+
   it("mantém órgãos distintos mesmo quando os nomes são iguais", () => {
     const rows = aggregateConsumptionHierarchy([
       movement({ _id: "m1", secretariaId: "secretaria-1", secretariaName: "Administração" }),
@@ -171,6 +192,8 @@ describe("Consumo gerencial — cruzamento organizacional", () => {
     expect(component).toContain('className="print-executive-summary hidden');
     expect(component).toContain("Relatório Executivo de Consumo");
     expect(component).toContain("Saídas sem Secretaria vinculada");
+    expect(component).toContain("Origem do vínculo");
+    expect(component).toContain("organizationSourceCounts");
     const printStyles = readFileSync(resolve(__dirname, "../index.css"), "utf8");
     expect(printStyles).toContain("@page");
     expect(printStyles).toContain("size: A4 portrait");
@@ -192,6 +215,7 @@ describe("Consumo gerencial — cruzamento organizacional", () => {
     expect(source).toContain('allocation.allocationType !== "withdrawal"');
     expect(source).toContain("Math.abs(allocatedQuantity - movement.quantity)");
     expect(source).toContain("resolveConsumptionOrganizationIds");
+    expect(source).toContain("organizationSource");
     expect(source).toContain("movement.reason?.trim()");
     expect(schema).toContain('.index("by_created_at", ["createdAt"])');
   });
