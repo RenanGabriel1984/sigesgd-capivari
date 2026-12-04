@@ -16,6 +16,7 @@ import { getStockSituation, STOCK_SITUATION_LABELS, STOCK_SITUATION_BADGE_CLASSE
 import { matchesStockSearch } from "@/convex/stockHelpers";
 import type { ProductView } from "@/lib/product-types";
 import { AREA_COPA_COZINHA, AREA_LIMPEZA } from "@/lib/stock-areas";
+import { summarizeStockAreaLots } from "@/lib/stock-area-view";
 import {
   EQUIPMENT_STOCK_PARAM,
   findEquipmentCategory,
@@ -73,14 +74,14 @@ export default function Stock() {
   const equipmentCategory = findEquipmentCategory(searchParams.get(EQUIPMENT_STOCK_PARAM));
   const areaFilter = searchParams.get("area");
   const areaLabel = areaFilter === AREA_COPA_COZINHA || areaFilter === AREA_LIMPEZA ? areaFilter : null;
-  const areaQuantityOf = (p: ProductView) => {
-    const dimension: any = dimensionByProduct.get(String(p._id));
-    return (dimension?.lots ?? []).filter((lot: any) => lot.areaName === areaLabel)
-      .reduce((sum: number, lot: any) => sum + (lot.quantityAvailable ?? 0), 0);
-  };
-
-  if (products === undefined) return <StockSkeleton />;
+  if (products === undefined || (areaLabel !== null && dimensionOverview === undefined)) return <StockSkeleton />;
   const dimensionByProduct = new Map((dimensionOverview?.products ?? []).map((row: any) => [row.productId, row]));
+  const lotsOf = (p: ProductView) => {
+    const lots = dimensionByProduct.get(String(p._id))?.lots ?? [];
+    return areaLabel ? lots.filter((lot: any) => lot.areaName === areaLabel) : lots;
+  };
+  const areaSummaryOf = (p: ProductView) => summarizeStockAreaLots(lotsOf(p), areaLabel);
+  const areaQuantityOf = (p: ProductView) => areaSummaryOf(p).quantity;
 
   const situationOf = (p: ProductView) =>
     getStockSituation(p.stock?.physicalQuantity ?? 0, p.minimumStock ?? 0, p.idealStock ?? 0);
@@ -88,17 +89,20 @@ export default function Stock() {
   const filtered = products?.filter(
     (p) => {
       if (equipmentCategory && !matchesEquipmentStockProduct(p, equipmentCategory)) return false;
-      if (areaLabel && areaQuantityOf(p) <= 0) return false;
+      if (areaLabel && !areaSummaryOf(p).hasLots) return false;
       const matchesSearch = matchesStockSearch(p, search);
       if (!matchesSearch) return false;
-      const physical = p.stock?.physicalQuantity ?? 0;
-      const available = Math.max(0, physical - (p.stock?.reservedQuantity ?? 0));
+      const globalPhysical = p.stock?.physicalQuantity ?? 0;
+      const areaPhysical = areaLabel ? areaQuantityOf(p) : globalPhysical;
+      const available = areaLabel
+        ? areaPhysical
+        : Math.max(0, globalPhysical - (p.stock?.reservedQuantity ?? 0));
       if (filter === "available") return available > 0;
       if (filter === "below_min") {
         const s = situationOf(p);
         return s === "critical" || s === "below_min";
       }
-      if (filter === "out") return physical === 0;
+      if (filter === "out") return areaLabel ? areaPhysical <= 0 : globalPhysical === 0;
       return true;
     }
   );
@@ -122,15 +126,17 @@ export default function Stock() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight">{areaLabel ? `Estoque — ${areaLabel}` : "Estoque"}</h1>
             <p className="text-sm text-muted-foreground">
-              {areaLabel ? "Saldo físico da área, calculado pelos lotes vinculados; reservas são controladas no nível do produto." : "Saldo atual por produto — calculado pelas movimentações"}
+              {areaLabel
+                ? "Saldo da área somado pelos lotes vinculados. Produtos com lote nesta área permanecem visíveis com saldo zero; mínimo, ideal e situação são referências globais do produto."
+                : "Saldo atual por produto — calculado pelas movimentações"}
               {criticalCount > 0 && (
                 <Badge variant="destructive" className="ml-2 text-xs">
-                  {criticalCount} crítico{criticalCount !== 1 ? "s" : ""}
+                  {areaLabel ? "Global: " : ""}{criticalCount} crítico{criticalCount !== 1 ? "s" : ""}
                 </Badge>
               )}
               {belowMinCount > 0 && (
                 <Badge variant="outline" className="ml-2 text-xs border-amber-200 bg-amber-50 text-amber-700">
-                  {belowMinCount} abaixo do mínimo
+                  {areaLabel ? "Global: " : ""}{belowMinCount} abaixo do mínimo
                 </Badge>
               )}
             </p>
@@ -219,7 +225,12 @@ export default function Stock() {
                   : "px-3 py-1.5 rounded-full text-xs font-medium border text-muted-foreground hover:bg-muted/50"
               }
             >
-              {FILTER_LABELS[f]}
+              {areaLabel
+                ? f === "all" ? "Todos da área"
+                  : f === "available" ? "Com saldo na área"
+                  : f === "below_min" ? "Abaixo do mínimo global"
+                  : "Sem saldo na área"
+                : FILTER_LABELS[f]}
             </button>
           ))}
         </div>
@@ -234,22 +245,24 @@ export default function Stock() {
                     <TableHead>Produto</TableHead>
                     <TableHead>Categoria</TableHead>
                     <TableHead>Área / armário / lote</TableHead>
-                    <TableHead className="text-center">Estoque Físico</TableHead>
+                    <TableHead className="text-center">{areaLabel ? "Saldo da área" : "Estoque Físico"}</TableHead>
                     <TableHead className="text-center">Reservado</TableHead>
                     <TableHead className="text-center">Disponível</TableHead>
-                    <TableHead className="text-center">Mínimo</TableHead>
-                    <TableHead className="text-center">Ideal</TableHead>
-                    <TableHead className="w-[170px]">Situação</TableHead>
+                    <TableHead className="text-center">{areaLabel ? "Mínimo global" : "Mínimo"}</TableHead>
+                    <TableHead className="text-center">{areaLabel ? "Ideal global" : "Ideal"}</TableHead>
+                    <TableHead className="w-[170px]">{areaLabel ? "Situação global" : "Situação"}</TableHead>
                     <TableHead className="w-[90px] text-right">Ação</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filtered?.map((p) => {
-                    const physical = p.stock?.physicalQuantity ?? 0;
+                    const globalPhysical = p.stock?.physicalQuantity ?? 0;
+                    const physical = areaLabel ? areaQuantityOf(p) : globalPhysical;
                     const reserved = p.stock?.reservedQuantity ?? 0;
-                    const available = Math.max(physical - reserved, 0);
-                    const situation = getStockSituation(physical, p.minimumStock ?? 0, p.idealStock ?? 0);
+                    const available = Math.max(globalPhysical - reserved, 0);
+                    const situation = getStockSituation(globalPhysical, p.minimumStock ?? 0, p.idealStock ?? 0);
                     const dimension: any = dimensionByProduct.get(String(p._id));
+                    const lots = lotsOf(p);
                     const isLow = situation === "critical" || situation === "below_min";
                     return (
                       <TableRow key={p._id} className={isLow ? "bg-rose-50/30" : ""}>
@@ -266,15 +279,15 @@ export default function Stock() {
                           <Badge variant="secondary" className="text-xs">{p.category?.name ?? "—"}</Badge>
                         </TableCell>
                         <TableCell className="min-w-[260px] max-w-[340px]">
-                          {dimension?.lots?.length ? (
+                          {lots?.length ? (
                             <div className="space-y-1 text-xs">
-                              {dimension.lots.slice(0, 4).map((lot: any) => (
+                              {lots.slice(0, 4).map((lot: any) => (
                                 <div key={lot.lotId}>
                                   <span className="font-medium">{lot.areaName}</span> · Lote {lot.lotNumber} ({lot.quantityAvailable})
                                   <div className="text-muted-foreground">{lot.locations.map((location: any) => `${location.locationName}: ${location.quantityAvailable}`).join(" · ") || "Sem armário alocado"}</div>
                                 </div>
                               ))}
-                              {dimension.lots.length > 4 && <p className="text-muted-foreground">+ {dimension.lots.length - 4} lote(s)</p>}
+                              {lots.length > 4 && <p className="text-muted-foreground">+ {lots.length - 4} lote(s)</p>}
                             </div>
                           ) : dimension?.untrackedLocations?.length ? (
                             <div className="space-y-1 text-xs">
@@ -302,9 +315,9 @@ export default function Stock() {
                             <Badge className={`text-[10px] shrink-0 ${STOCK_SITUATION_BADGE_CLASSES[situation]}`}>
                               {STOCK_SITUATION_LABELS[situation]}
                             </Badge>
-                            {p.maximumStock > 0 && (
+                            {!areaLabel && p.maximumStock > 0 && (
                               <Progress
-                                value={Math.min(100, (physical / p.maximumStock) * 100)}
+                                value={Math.min(100, (globalPhysical / p.maximumStock) * 100)}
                                 className="h-1.5 flex-1"
                               />
                             )}
@@ -327,10 +340,10 @@ export default function Stock() {
                         <div className="empty-state py-12">
                           <Warehouse className="empty-state-icon" />
                           <p className="empty-state-title">
-                            {search ? "Nenhum produto encontrado" : "Nenhum produto em estoque"}
+                            {search ? "Nenhum produto encontrado" : areaLabel ? "Nenhum produto vinculado a esta área" : "Nenhum produto em estoque"}
                           </p>
                           <p className="empty-state-desc">
-                            {search ? "Tente outro termo de busca" : "Cadastre produtos para iniciar o controle de estoque"}
+                            {search ? "Tente outro termo de busca" : areaLabel ? "Produtos vinculados por lote aparecem aqui, inclusive quando o saldo da área chega a zero." : "Cadastre produtos para iniciar o controle de estoque"}
                           </p>
                         </div>
                       </TableCell>
@@ -344,11 +357,13 @@ export default function Stock() {
 
         {/* Mobile Card Layout */}
         <div className="sm:hidden space-y-3">                  {filtered?.map((p) => {
-                    const physical = p.stock?.physicalQuantity ?? 0;
+                    const globalPhysical = p.stock?.physicalQuantity ?? 0;
+                    const physical = areaLabel ? areaQuantityOf(p) : globalPhysical;
                     const reserved = p.stock?.reservedQuantity ?? 0;
-                    const available = Math.max(physical - reserved, 0);
-                    const situation = getStockSituation(physical, p.minimumStock ?? 0, p.idealStock ?? 0);
+                    const available = Math.max(globalPhysical - reserved, 0);
+                    const situation = getStockSituation(globalPhysical, p.minimumStock ?? 0, p.idealStock ?? 0);
                     const dimension: any = dimensionByProduct.get(String(p._id));
+                    const lots = lotsOf(p);
                     const isLow = situation === "critical" || situation === "below_min";
                     return (
                       <Card key={p._id} className={`border-border/50 ${isLow ? "border-rose-200 bg-rose-50/20" : ""}`}>
@@ -360,18 +375,24 @@ export default function Stock() {
                         {p.category?.name ?? "—"} • {UNIT_LABELS[p.unitOfMeasure] ?? p.unitOfMeasure}
                       </p>
                     </div>
-                    <Badge className={`text-[10px] shrink-0 ml-2 ${STOCK_SITUATION_BADGE_CLASSES[situation]}`}>
-                      {STOCK_SITUATION_LABELS[situation]}
-                    </Badge>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <Badge
+                        title={areaLabel ? "Situação calculada pelo saldo total do produto, somando todas as áreas." : undefined}
+                        className={`text-[10px] ${STOCK_SITUATION_BADGE_CLASSES[situation]}`}
+                      >
+                        {STOCK_SITUATION_LABELS[situation]}
+                      </Badge>
+                      {areaLabel && <span className="text-[9px] text-muted-foreground">Situação global</span>}
+                    </div>
                   </div>
-                  {dimension?.lots?.length ? (
+                  {lots?.length ? (
                     <div className="mb-3 rounded-md bg-muted/40 p-2 text-xs space-y-1">
-                      {dimension.lots.slice(0, 3).map((lot: any) => (
+                      {lots.slice(0, 3).map((lot: any) => (
                         <div key={lot.lotId}>
                           <span className="font-medium">{lot.areaName}</span> · {lot.lotNumber} ({lot.quantityAvailable}) · {lot.locations.map((location: any) => `${location.locationName}: ${location.quantityAvailable}`).join(" · ") || "Sem armário alocado"}
                         </div>
                       ))}
-                      {dimension.lots.length > 3 && <p className="text-muted-foreground">+ {dimension.lots.length - 3} lote(s)</p>}
+                      {lots.length > 3 && <p className="text-muted-foreground">+ {lots.length - 3} lote(s)</p>}
                     </div>
                   ) : null}
                   {(dimension?.unmappedLotQuantity > 1e-9 || dimension?.invalidBalanceCount > 0 || Math.abs(dimension?.globalVsLocationDifference ?? 0) > 1e-9 || Math.abs(dimension?.globalVsLotsDifference ?? 0) > 1e-9) && (
@@ -380,7 +401,7 @@ export default function Stock() {
                   <div className="grid grid-cols-3 gap-3 text-center">
                     <div>
                       <p className="text-lg font-bold font-mono">{physical}</p>
-                      <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Físico</p>
+                      <p className="text-[10px] text-muted-foreground uppercase tracking-wide">{areaLabel ? "Saldo da área" : "Físico"}</p>
                     </div>
                     <div>
                       <p className="text-lg font-bold font-mono text-amber-600">{areaLabel ? "—" : (reserved || "—")}</p>
@@ -392,12 +413,12 @@ export default function Stock() {
                     </div>
                   </div>
                   <div className="mt-3 flex items-center justify-between text-[10px] text-muted-foreground">
-                    <span>Mínimo: {p.minimumStock ?? "—"}</span>
-                    <span>Ideal: {p.idealStock ?? "—"}</span>
-                    <span>Máximo: {p.maximumStock}</span>
+                    <span>{areaLabel ? "Mínimo global" : "Mínimo"}: {p.minimumStock ?? "—"}</span>
+                    <span>{areaLabel ? "Ideal global" : "Ideal"}: {p.idealStock ?? "—"}</span>
+                    <span>{areaLabel ? "Máximo global" : "Máximo"}: {p.maximumStock}</span>
                   </div>
-                  {p.maximumStock > 0 && (
-                    <Progress value={Math.min(100, (physical / p.maximumStock) * 100)} className="h-1.5 mt-2" />
+                  {!areaLabel && p.maximumStock > 0 && (
+                    <Progress value={Math.min(100, (globalPhysical / p.maximumStock) * 100)} className="h-1.5 mt-2" />
                   )}
                   <Link
                     to={`/requests?product=${p._id}`}
@@ -413,10 +434,10 @@ export default function Stock() {
             <div className="empty-state py-12">
               <Warehouse className="empty-state-icon" />
               <p className="empty-state-title">
-                {search ? "Nenhum produto encontrado" : "Nenhum produto em estoque"}
+                {search ? "Nenhum produto encontrado" : areaLabel ? "Nenhum produto vinculado a esta área" : "Nenhum produto em estoque"}
               </p>
               <p className="empty-state-desc">
-                {search ? "Tente outro termo de busca" : "Cadastre produtos para iniciar o controle de estoque"}
+                {search ? "Tente outro termo de busca" : areaLabel ? "Produtos vinculados por lote aparecem aqui, inclusive quando o saldo da área chega a zero." : "Cadastre produtos para iniciar o controle de estoque"}
               </p>
             </div>
           )}
