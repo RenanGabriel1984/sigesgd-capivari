@@ -393,6 +393,66 @@ export function ConsumptionManagement() {
 
   return (
     <div className="space-y-5" id="consumption-management-report">
+      {data ? (
+        <section className="print-executive-summary hidden space-y-5">
+          <header className="border-b-2 border-primary pb-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Prefeitura Municipal de Capivari</p>
+            <p className="text-xs font-medium text-muted-foreground">Secretaria de Gestão e Governo Digital · SIGESGD</p>
+            <h1 className="mt-3 text-2xl font-bold">Relatório Executivo de Consumo</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{periodLabel} · Comparação com a janela imediatamente anterior</p>
+            <p className="mt-1 text-xs text-muted-foreground">Gerado em {generatedAt}</p>
+          </header>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-lg border p-3">
+              <p className="text-xs text-muted-foreground">Secretarias atendidas</p>
+              <p className="mt-1 text-2xl font-bold">{number(secretariasAtendidas)}</p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <p className="text-xs text-muted-foreground">Produtos distintos</p>
+              <p className="mt-1 text-2xl font-bold">{number(currentSummary.products)}</p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <p className="text-xs text-muted-foreground">Saídas registradas</p>
+              <p className="mt-1 text-2xl font-bold">{number(currentSummary.exits)}</p>
+              <p className="text-xs text-muted-foreground">Período anterior: {number(previousSummary.exits)}</p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <p className="text-xs text-muted-foreground">Custo identificado</p>
+              <p className="mt-1 text-lg font-bold">{currency(currentSummary.cost)}</p>
+              <p className="text-xs text-muted-foreground">Anterior: {currency(previousSummary.cost)}</p>
+            </div>
+          </div>
+
+          <section>
+            <h2 className="text-base font-semibold">Concentração das saídas</h2>
+            <p className="mb-2 text-xs text-muted-foreground">Por {dimension === "produto" ? "produto" : dimension === "categoria" ? "categoria" : dimension}. Comparação por frequência, sem somar unidades de medida diferentes.</p>
+            <table className="w-full border-collapse text-xs">
+              <thead><tr className="border-b text-left"><th className="py-2">Grupo</th><th className="py-2 text-right">Saídas</th></tr></thead>
+              <tbody>
+                {rankingData.slice(0, 5).map((row) => (
+                  <tr key={row.label} className="border-b">
+                    <td className="py-2">{row.label}</td>
+                    <td className="py-2 text-right tabular-nums">{number(row.exits)}</td>
+                  </tr>
+                ))}
+                {rankingData.length === 0 ? <tr><td colSpan={2} className="py-3">Sem saídas reais no período.</td></tr> : null}
+              </tbody>
+            </table>
+          </section>
+
+          <section className="rounded-lg border p-3">
+            <h2 className="text-sm font-semibold">Qualidade e limites dos dados</h2>
+            <p className="mt-1 text-xs">Saídas sem Secretaria vinculada: {number(saidasSemSecretaria)}.</p>
+            <p className="mt-1 text-xs">Combinações sem custo confiável: {number(currentSummary.unknownCosts)}. Valores não informados não são tratados como zero nem estimados.</p>
+            <p className="mt-2 text-xs text-muted-foreground">{data.current.note}</p>
+          </section>
+
+          <footer className="border-t pt-3 text-[10px] text-muted-foreground">
+            Relatório baseado exclusivamente em saídas reais, não canceladas e não vinculadas a devoluções. Documento gerado pelo SIGESGD Capivari.
+          </footer>
+        </section>
+      ) : null}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1">
           <Badge variant="secondary" className="w-fit">Painel gerencial</Badge>
