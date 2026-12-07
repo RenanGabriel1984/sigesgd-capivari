@@ -121,6 +121,12 @@ export interface ProductMatch {
   score: number;
   source?: ProductMatchSource;
   reason?: string;
+  /**
+   * true quando um identificador EXATO (GTIN, alias ou código interno) aponta
+   * para mais de um produto. Nunca há `productId` nem tentativa de resolver
+   * pela ordem da lista: a linha fica pendente para associação manual.
+   */
+  ambiguous?: boolean;
 }
 
 export interface NfeDraftItem {
@@ -437,18 +443,36 @@ export interface SupplierMatch {
   /** Complemento visual: cadastro de nome muito similar mas com CNPJ divergente — NUNCA vira vínculo automático. */
   suggestedSupplierId?: string;
   suggestedSupplierName?: string;
+  /**
+   * true quando o vínculo automático é impossível por ambiguidade: mais de um
+   * cadastro com o mesmo CNPJ ou empate na melhor similaridade de razão social.
+   * A UI pede seleção manual e NUNCA escolhe pela ordem da lista.
+   */
+  ambiguous?: boolean;
+  /** Identificador que gerou a ambiguidade, para a UI explicar a pendência. */
+  ambiguousBy?: "cnpj" | "name";
+  ambiguityReason?: string;
 }
 
-/** Melhor candidato por razão social normalizada (score ≥ 0.9), se houver. */
-function bestNameCandidate(name: string, suppliers: SupplierForMatch[]): SupplierForMatch | undefined {
-  if (!name) return undefined;
-  let best: SupplierForMatch | undefined;
+/**
+ * Todos os cadastros empatados na MELHOR similaridade de razão social normalizada
+ * (score ≥ 0.9). Devolver a lista inteira — e não o primeiro — é o que impede
+ * que duplicidades de razão social sejam resolvidas pela ordem da lista.
+ */
+function bestNameCandidates(name: string, suppliers: SupplierForMatch[]): SupplierForMatch[] {
+  if (!name) return [];
   let bestScore = 0;
+  let best: SupplierForMatch[] = [];
   for (const s of suppliers) {
     const score = similarity(normalizeText(s.legalName), name);
-    if (score > bestScore) { bestScore = score; best = s; }
+    if (score > bestScore) {
+      bestScore = score;
+      best = [s];
+    } else if (score === bestScore && score > 0) {
+      best.push(s);
+    }
   }
-  return best && bestScore >= 0.9 ? best : undefined;
+  return bestScore >= 0.9 ? best : [];
 }
 
 /**
@@ -466,11 +490,38 @@ export function findSupplierMatch(parsed: NfeData, suppliers: SupplierForMatch[]
   const name = normalizeText(parsed.emitterName ?? "");
 
   if (cnpj) {
-    const hit = suppliers.find((s) => s.cnpj && digitsOnly(s.cnpj) === cnpj);
-    if (hit) return { supplierId: hit._id, found: true, byCnpj: true };
+    // CNPJ normalizado em só dígitos, comparado contra TODOS os cadastros.
+    const cnpjHits = suppliers.filter((s) => s.cnpj && digitsOnly(s.cnpj) === cnpj);
+    if (cnpjHits.length > 1) {
+      // Duplicidade fiscal: nunca escolher pela ordem da lista.
+      return {
+        found: false,
+        byCnpj: false,
+        ambiguous: true,
+        ambiguousBy: "cnpj",
+        ambiguityReason:
+          "Mais de um cadastro corresponde a este CNPJ. Selecione o fornecedor correto manualmente",
+      };
+    }
+    if (cnpjHits.length === 1) {
+      const hit = cnpjHits[0];
+      return { supplierId: hit._id, found: true, byCnpj: true };
+    }
 
-    const candidate = bestNameCandidate(name, suppliers);
-    if (!candidate) return { found: false, byCnpj: false };
+    const candidates = bestNameCandidates(name, suppliers);
+    if (candidates.length === 0) return { found: false, byCnpj: false };
+    if (candidates.length > 1) {
+      // Empate na melhor pontuação: o operador decide.
+      return {
+        found: false,
+        byCnpj: false,
+        ambiguous: true,
+        ambiguousBy: "name",
+        ambiguityReason:
+          "Mais de um cadastro corresponde a este nome. Selecione o fornecedor correto manualmente",
+      };
+    }
+    const candidate = candidates[0];
     // Cadastro sem CNPJ: nada contradiz o vínculo → fallback por razão social.
     if (!candidate.cnpj || !digitsOnly(candidate.cnpj)) {
       return { supplierId: candidate._id, found: true, byCnpj: false };
@@ -485,8 +536,18 @@ export function findSupplierMatch(parsed: NfeData, suppliers: SupplierForMatch[]
   }
 
   // XML sem CNPJ (caso raro): fallback por razão social normalizada.
-  const fallback = bestNameCandidate(name, suppliers);
-  if (fallback) return { supplierId: fallback._id, found: true, byCnpj: false };
+  const fallback = bestNameCandidates(name, suppliers);
+  if (fallback.length > 1) {
+    return {
+      found: false,
+      byCnpj: false,
+      ambiguous: true,
+      ambiguousBy: "name",
+      ambiguityReason:
+        "Mais de um cadastro corresponde a este nome. Selecione o fornecedor correto manualmente",
+    };
+  }
+  if (fallback.length === 1) return { supplierId: fallback[0]._id, found: true, byCnpj: false };
   return { found: false, byCnpj: false };
 }
 
@@ -610,27 +671,75 @@ export function matchNfeProduct(
   const activeIds = new Set(products.map((product) => product._id));
   const itemEan = digitsOnly(item.ean ?? "");
   if (isReliableGtin(item.ean)) {
-    const eanHit = products.find((product) => isReliableGtin(product.ean) && digitsOnly(product.ean ?? "") === itemEan);
-    if (eanHit) return { productId: eanHit._id, status: "found", score: 100, source: "ean", reason: "GTIN/EAN idêntico" };
+    // TODAS as correspondências exatas — nunca a primeira.
+    const eanHits = products.filter((product) => isReliableGtin(product.ean) && digitsOnly(product.ean ?? "") === itemEan);
+    const distinctEanIds = new Set(eanHits.map((product) => product._id));
+    if (distinctEanIds.size > 1) {
+      // GTIN ambíguo NÃO recorre a uma correspondência mais fraca para
+      // esconder a duplicidade: a linha fica pendente para conferência.
+      return {
+        status: "possible",
+        score: 0,
+        source: "ean",
+        ambiguous: true,
+        reason: "GTIN/EAN duplicado no cadastro — selecione o produto correto",
+      };
+    }
+    if (distinctEanIds.size === 1) {
+      const eanHit = eanHits[0];
+      return { productId: eanHit._id, status: "found", score: 100, source: "ean", reason: "GTIN/EAN idêntico" };
+    }
   }
 
   const code = normalizedCode(item.code);
   const description = normalizeText(item.description);
   const aliases = options.aliases ?? [];
-  const alias = aliases.find((candidate) => {
+  // Aliases elegíveis (fornecedor + código/descrição); a decisão usa o
+  // conjunto de produtos distintos, não o primeiro alias encontrado.
+  const aliasMatches = aliases.filter((candidate) => {
     if (!activeIds.has(candidate.productId)) return false;
     const sameSupplier = !candidate.supplierId || candidate.supplierId === options.supplierId;
     if (!sameSupplier) return false;
     if (code && candidate.supplierCode) return normalizedCode(candidate.supplierCode) === code;
     return candidate.normalizedDescription === description;
   });
-  if (alias) {
-    return { productId: alias.productId, status: "found", score: 100, source: "supplier_alias", reason: "Associação memorizada do fornecedor" };
+  const aliasProductIds = new Set(aliasMatches.map((candidate) => candidate.productId));
+  if (aliasProductIds.size > 1) {
+    return {
+      status: "possible",
+      score: 0,
+      source: "supplier_alias",
+      ambiguous: true,
+      reason: "Aliases do fornecedor apontam para produtos diferentes — selecione o produto correto",
+    };
+  }
+  if (aliasProductIds.size === 1) {
+    return {
+      productId: aliasMatches[0].productId,
+      status: "found",
+      score: 100,
+      source: "supplier_alias",
+      reason: "Associação memorizada do fornecedor",
+    };
   }
 
   if (code) {
-    const codeHit = products.find((product) => product.internalCode && normalizedCode(product.internalCode) === code);
-    if (codeHit) return { productId: codeHit._id, status: "found", score: 100, source: "internal_code", reason: "Código do produto idêntico" };
+    // Código interno exige correspondência exata e ÚNICA.
+    const codeHits = products.filter((product) => product.internalCode && normalizedCode(product.internalCode) === code);
+    const distinctCodeIds = new Set(codeHits.map((product) => product._id));
+    if (distinctCodeIds.size > 1) {
+      return {
+        status: "possible",
+        score: 0,
+        source: "internal_code",
+        ambiguous: true,
+        reason: "Código interno duplicado no cadastro — selecione o produto correto",
+      };
+    }
+    if (distinctCodeIds.size === 1) {
+      const codeHit = codeHits[0];
+      return { productId: codeHit._id, status: "found", score: 100, source: "internal_code", reason: "Código do produto idêntico" };
+    }
   }
 
   const itemColors = extractColors(item.description);
@@ -704,9 +813,43 @@ export function matchNfeProduct(
   candidates.sort((a, b) => b.score - a.score);
   const top = candidates[0];
   if (candidates.length > 1 && candidates[1].score === top.score && top.status === "found") {
-    return { ...top, status: "possible", score: Math.min(top.score - 1, 85), source: "approximate", reason: "Mais de um produto com a mesma pontuação — confirme" };
+    // Empate: continua pendente (o avanço está bloqueado) e o operador decide.
+    return { ...top, status: "possible", score: Math.min(top.score - 1, 85), source: "approximate", ambiguous: true, reason: "Mais de um produto com a mesma pontuação — confirme" };
   }
   return top;
+}
+
+/**
+ * Patch de UMA linha ao associar o produto manualmente na conferência.
+ * Limpa o motivo da pendência (inclusive ambiguidade) e registra a origem
+ * como `manual` — nenhuma correspondência automática fica implícita.
+ */
+export function manualProductAssociationPatch(productId: string): {
+  productId: string;
+  matchStatus: ProductMatchStatus;
+  matchScore: number;
+  matchSource?: ProductMatchSource;
+  matchReason?: string;
+  associationType: ProductAssociationType;
+} {
+  if (!productId) {
+    return {
+      productId: "",
+      matchStatus: "not_found",
+      matchScore: 0,
+      matchSource: undefined,
+      matchReason: undefined,
+      associationType: "manual",
+    };
+  }
+  return {
+    productId,
+    matchStatus: "found",
+    matchScore: 100,
+    matchSource: "manual",
+    matchReason: undefined,
+    associationType: "manual",
+  };
 }
 
 export interface NfeReviewAssociation {

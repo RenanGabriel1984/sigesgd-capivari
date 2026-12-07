@@ -109,6 +109,97 @@ describe("findSupplierMatch — razão social só complementa", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
+// 2b. Ambiguidade: CNPJ duplicado ou empate de razão social
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("findSupplierMatch — ambiguidade bloqueia o vínculo automático", () => {
+  it("CNPJ único continua identificando o fornecedor", () => {
+    const m = findSupplierMatch(nfe(GOMAQ_CNPJ, GOMAQ_XML_NAME), [gomaqMasked, testSupplier]);
+    expect(m).toMatchObject({ found: true, byCnpj: true, supplierId: "sup_gomaq" });
+    expect(m.ambiguous).toBeUndefined();
+  });
+
+  it("CNPJ duplicado não escolhe nenhum cadastro pela ordem da lista", () => {
+    const duplicado: SupplierForMatch = {
+      _id: "sup_gomaq_duplicado",
+      legalName: "GOMAQ MAQUINAS PARA ESCRITORIO LTDA",
+      cnpj: GOMAQ_MASKED,
+    };
+    const m = findSupplierMatch(nfe(GOMAQ_CNPJ, GOMAQ_XML_NAME), [gomaqDigits, duplicado, testSupplier]);
+    expect(m.found).toBe(false);
+    expect(m.supplierId).toBeUndefined();
+    expect(m.suggestedSupplierId).toBeUndefined();
+    expect(m.ambiguous).toBe(true);
+    expect(m.ambiguousBy).toBe("cnpj");
+    expect(m.ambiguityReason).toMatch(/Mais de um cadastro corresponde a este CNPJ/);
+  });
+
+  it("CNPJ duplicado com máscaras diferentes também é ambiguidade", () => {
+    const duplicado: SupplierForMatch = {
+      _id: "sup_gomaq_duplicado",
+      legalName: "Gomaq Maquinas para Escritorio Ltda",
+      cnpj: GOMAQ_CNPJ,
+    };
+    const m = findSupplierMatch(nfe(GOMAQ_MASKED, GOMAQ_XML_NAME), [gomaqMasked, duplicado]);
+    expect(m.found).toBe(false);
+    expect(m.ambiguous).toBe(true);
+  });
+
+  it("razão social com candidato único continua funcionando", () => {
+    const unico: SupplierForMatch = {
+      _id: "sup_unico",
+      legalName: "Gomaq Maquinas para Escritorio Ltda",
+      cnpj: null,
+    };
+    const m = findSupplierMatch(nfe(undefined, GOMAQ_XML_NAME), [unico, testSupplier]);
+    expect(m.found).toBe(true);
+    expect(m.byCnpj).toBe(false);
+    expect(m.supplierId).toBe("sup_unico");
+    expect(m.ambiguous).toBeUndefined();
+  });
+
+  it("empate na melhor razão social exige seleção manual", () => {
+    const a: SupplierForMatch = { _id: "sup_nome_a", legalName: "Papelaria Central Ltda", cnpj: null };
+    const b: SupplierForMatch = { _id: "sup_nome_b", legalName: "Papelaria Central Ltda", cnpj: null };
+    const m = findSupplierMatch(nfe(undefined, "PAPELARIA CENTRAL LTDA"), [a, b, testSupplier]);
+    expect(m.found).toBe(false);
+    expect(m.supplierId).toBeUndefined();
+    expect(m.ambiguous).toBe(true);
+    expect(m.ambiguousBy).toBe("name");
+    expect(m.ambiguityReason).toMatch(/Mais de um cadastro corresponde a este nome/);
+  });
+
+  it("empate de razão social também é ambiguidade quando o XML traz CNPJ sem cadastro", () => {
+    const a: SupplierForMatch = { _id: "sup_nome_a", legalName: "Gomaq Maquinas para Escritorio Ltda", cnpj: null };
+    const b: SupplierForMatch = { _id: "sup_nome_b", legalName: "Gomaq Maquinas para Escritorio Ltda", cnpj: null };
+    const m = findSupplierMatch(nfe(GOMAQ_CNPJ, GOMAQ_XML_NAME), [a, b]);
+    expect(m.found).toBe(false);
+    expect(m.ambiguous).toBe(true);
+    expect(m.ambiguousBy).toBe("name");
+  });
+
+  it("CNPJ divergente continua impedindo vínculo automático", () => {
+    const divergente: SupplierForMatch = { _id: "sup_div", legalName: GOMAQ_XML_NAME, cnpj: "12345678000199" };
+    const m = findSupplierMatch(nfe(GOMAQ_CNPJ, GOMAQ_XML_NAME), [divergente]);
+    expect(m.found).toBe(false);
+    expect(m.supplierId).toBeUndefined();
+    expect(m.ambiguous).toBeUndefined();
+    expect(m.suggestedSupplierId).toBe("sup_div");
+  });
+
+  it("seleção manual permite prosseguir: o resultado ambíguo não impede escolher um dos cadastros", () => {
+    const a: SupplierForMatch = { _id: "sup_a", legalName: "Papelaria Central Ltda", cnpj: GOMAQ_CNPJ };
+    const b: SupplierForMatch = { _id: "sup_b", legalName: "Papelaria Central Ltda", cnpj: GOMAQ_MASKED };
+    const m = findSupplierMatch(nfe(GOMAQ_CNPJ, GOMAQ_XML_NAME), [a, b]);
+    expect(m.ambiguous).toBe(true);
+    // O operador escolhe explicitamente um dos cadastros no seletor.
+    const selected = [a, b].find((supplier) => supplier._id === "sup_b");
+    expect(selected?.legalName).toBe("Papelaria Central Ltda");
+    expect(selected?._id).toBe("sup_b");
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
 // 3. Normalização de CNPJ
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -144,6 +235,25 @@ describe("Entries.tsx — conferência da NF-e", () => {
     expect(ENTRIES).toContain("Fornecedor não cadastrado");
     expect(ENTRIES).toContain("Cadastrar fornecedor");
     expect(ENTRIES).toContain('setNewSupplierCnpj(nfe.emitterCnpj ?? "")');
+  });
+
+  it("ambiguidade não é apresentada como 'fornecedor não cadastrado'", () => {
+    // A mensagem de ambiguidade tem render próprio, antes do ramo de cadastro.
+    expect(ENTRIES).toContain("nfeSupplierAmbiguity");
+    expect(ENTRIES).toContain(") : nfeSupplierAmbiguity ? (");
+    expect(ENTRIES).toContain("Mais de um cadastro corresponde a este CNPJ/nome.");
+    expect(ENTRIES).toContain("Ambiguidade NÃO é \"fornecedor não cadastrado\"");
+  });
+
+  it("seleção manual no seletor limpa a ambiguidade e mantém o seletor disponível", () => {
+    expect(ENTRIES).toContain("setNfeSupplierAmbiguity(null)");
+    expect(ENTRIES).toContain("Escolha manual do operador encerra a ambiguidade.");
+    expect(ENTRIES).toContain("<SupplierSelect");
+  });
+
+  it("nova importação recalcula a ambiguidade a partir do matching", () => {
+    expect(ENTRIES).toContain("match.ambiguityReason ?? SUPPLIER_AMBIGUITY_FALLBACK");
+    expect(ENTRIES).toContain("const SUPPLIER_AMBIGUITY_FALLBACK");
   });
 
   it("dropdown 'Selecionar fornecedor' exibe o CNPJ para desambiguar cadastros", () => {
