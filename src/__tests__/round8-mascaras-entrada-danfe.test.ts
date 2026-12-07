@@ -147,18 +147,19 @@ describe("§1 — Camada central de máscaras (formatar na tela, normalizar no b
 describe("§2/§3 — Fornecedor na Entrada (layout) e cadastro inline completo", () => {
   const ENTRIES = read("src/pages/Entries.tsx");
   const SUPPLIER_FORM = read("src/components/SupplierForm.tsx");
+  const SUPPLIER_SELECT = read("src/components/SupplierSelect.tsx");
 
   it("§2 — valor selecionado: razão social com TRUNCAMENTO + CNPJ no próprio componente", () => {
-    expect(ENTRIES).toContain("<SupplierSelectValue");
-    expect(ENTRIES).toContain("min-w-0 truncate");
-    expect(ENTRIES).toContain("CNPJ {formatCnpj(supplier.cnpj)}");
+    expect(SUPPLIER_SELECT).toContain("<SupplierSelectValue");
+    expect(SUPPLIER_SELECT).toContain("min-w-0 truncate");
+    expect(SUPPLIER_SELECT).toContain("CNPJ {formatCnpj(supplier.cnpj)}");
     // Nada de string única "NOME — CNPJ" ocupando a largura toda
     expect(ENTRIES).not.toContain("${s.legalName} — ${formatCnpj(s.cnpj)}");
   });
 
   it("§2 — item do dropdown apresenta Razão Social e CNPJ organizados", () => {
-    expect(ENTRIES).toContain('textValue={s.legalName}');
-    expect(ENTRIES).toContain("CNPJ: ${formatCnpj(s.cnpj)}");
+    expect(SUPPLIER_SELECT).toContain('textValue={s.legalName}');
+    expect(SUPPLIER_SELECT).toContain("CNPJ: ${formatCnpj(s.cnpj)}");
   });
 
   it("§2 — Nº da NF é campo INDEPENDENTE e o grid reorganiza no mobile", () => {
