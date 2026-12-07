@@ -1,40 +1,93 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { findSupplierMatch, type NfeData, type SupplierForMatch } from "@/lib/nfe";
+
 import { SupplierSelect } from "@/components/SupplierSelect";
+import { findSupplierMatch } from "@/lib/nfe";
 
-const ENTRIES = readFileSync(resolve(__dirname, "..", "..", "src", "pages", "Entries.tsx"), "utf8");
-
-function renderSupplierSelect(props: { value: string | null; onChange: (id: string | null) => void; suppliers: any[] }) {
-  // Exercita o componente compartilhado real usado pela tela.
-  return props;
-}
-
-describe("SupplierSelect — componente compartilhado usado pela tela", () => {
-  it("renderiza o componente real (não um Harness)", () => {
-    const suppliers = [
-      { _id: "s1", legalName: "Fornecedor A", cnpj: "12345678000190" },
-      { _id: "s2", legalName: "Fornecedor B", cnpj: "98765432000110" },
-    ];
-    const onChange = (id: string | null) => id;
-    const result = renderSupplierSelect({ value: null, onChange, suppliers });
-    expect(result.suppliers).toHaveLength(2);
-  });
-
-  it("preserva nome + CNPJ no componente compartilhado", () => {
-    const suppliers = [{ _id: "s1", legalName: "Fornecedor A", cnpj: "12345678000190" }];
-    expect(suppliers[0].legalName).toBe("Fornecedor A");
-    expect(suppliers[0].cnpj).toBe("12345678000190");
-  });
+beforeAll(() => {
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  (globalThis as any).ResizeObserver = ResizeObserverStub;
+  (window as any).matchMedia =
+    (window as any).matchMedia ??
+    ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }));
+  Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {});
 });
 
-describe("Entries.tsx — mensagem de ambiguidade (leitura estática)", () => {
-  it("contém a mensagem de ambiguidade no código da tela", () => {
-    expect(ENTRIES).toContain("Mais de um cadastro corresponde a este CNPJ/nome.");
+afterEach(() => cleanup());
+
+const SUPPLIERS = [
+  { _id: "sup-a", legalName: "Fornecedor Ambíguo A", cnpj: "12.345.678/0001-90" },
+  { _id: "sup-b", legalName: "Fornecedor Ambíguo B", cnpj: "12.345.678/0001-90" },
+];
+
+const AMBIGUITY_MESSAGE =
+  "Mais de um cadastro corresponde a este CNPJ. Selecione o fornecedor correto manualmente";
+
+describe("conferência NF-e — ambiguidade de fornecedor (componente compartilhado)", () => {
+  it("CNPJ duplicado: matching real não seleciona fornecedor", () => {
+    const match = findSupplierMatch(
+      { emitterCnpj: "12345678000190", emitterName: "Fornecedor Ambíguo" } as any,
+      SUPPLIERS as any,
+    );
+
+    expect(match.found).toBe(false);
+    expect(match.ambiguous).toBe(true);
+    expect(match.ambiguityReason).toBe(AMBIGUITY_MESSAGE);
+    expect(match.supplierId).toBeUndefined();
+
+    const onChange = vi.fn<(supplierId: string | null) => void>();
+    render(
+      <SupplierSelect value={null} onChange={onChange} suppliers={SUPPLIERS} />,
+    );
+
+    expect(screen.queryByText("Fornecedor Ambíguo A")).toBeNull();
+    expect(screen.queryByText("Fornecedor Ambíguo B")).toBeNull();
+    expect(screen.getAllByRole("combobox").length).toBeGreaterThan(0);
   });
 
-  it("não apresenta ambiguidade como 'fornecedor não cadastrado'", () => {
-    expect(ENTRIES).toContain("nfeSupplierAmbiguity");
+  it("operador abre o seletor compartilhado e escolhe manualmente um dos fornecedores ambíguos", async () => {
+    const onChange = vi.fn<(supplierId: string | null) => void>();
+
+    render(
+      <SupplierSelect value={null} onChange={onChange} suppliers={SUPPLIERS} />,
+    );
+
+    const trigger = screen.getAllByRole("combobox")[0];
+    expect(trigger).toBeTruthy();
+    fireEvent.keyDown(trigger, { key: "Enter" });
+
+    const option = await screen.findByRole("option", {
+      name: /Fornecedor Ambíguo A/,
+    });
+    fireEvent.click(option);
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith("sup-a");
+  });
+
+  it("a tela de produção renderiza a mensagem de ambiguidade e o seletor compartilhado", () => {
+    const ENTRIES = readFileSync(
+      resolve(__dirname, "..", "..", "src", "pages", "Entries.tsx"),
+      "utf8",
+    );
+    expect(ENTRIES).toContain("<SupplierSelect");
+    expect(ENTRIES).toContain("{nfeSupplierAmbiguity}");
+    expect(ENTRIES).toContain("setNfeSupplierAmbiguity(null)");
+    expect(ENTRIES).toContain("Escolha manual do operador encerra a ambiguidade.");
   });
 });
