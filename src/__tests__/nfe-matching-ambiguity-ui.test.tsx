@@ -10,8 +10,9 @@
  * A conferência de fornecedor (Entries.tsx) é verificada por asserções no
  * próprio componente, já que a página depende de queries Convex.
  */
+import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -150,12 +151,66 @@ describe("conferência NF-e — motivo de ambiguidade de produto", () => {
     expect(screen.getByText(/manual/)).toBeTruthy();
   });
 
-  it("o seletor de produto aplica o patch manual (limpa a ambiguidade)", () => {
-    const TABLE = readFileSync(
-      resolve(__dirname, "..", "..", "src", "components", "NfeReviewTable.tsx"),
-      "utf8",
-    );
-    expect(TABLE).toContain("manualProductAssociationPatch(value === \"none\" ? \"\" : value)");
+  it("selecionar o produto real no seletor chama onUpdate com o patch manual e encerra a ambiguidade", async () => {
+    const TIE =
+      "Mais de um produto com a mesma pontuação — selecione o produto correto manualmente";
+    const onUpdate = vi.fn<(index: number, patch: any) => void>();
+
+    // Harness controlado: aplica o patch devolvido pelo componente, como a
+    // conferência real faz, para observar o fim do estado de ambiguidade.
+    function Harness() {
+      const [rows, setRows] = useState<NfeReviewRow[]>([
+        row({ matchScore: 96, matchReason: TIE, associationType: "automatic" }),
+      ]);
+      return (
+        <NfeReviewTable
+          items={rows}
+          products={[PRODUCT]}
+          onUpdate={(index, patch) => {
+            onUpdate(index, patch);
+            setRows((previous) =>
+              previous.map((current, position) =>
+                position === index ? { ...current, ...patch } : current,
+              ),
+            );
+          }}
+        />
+      );
+    }
+
+    render(<Harness />);
+    expect(screen.getByText(TIE)).toBeTruthy();
+    expect(screen.queryByText("Suprimentos")).toBeNull();
+
+    // Abre o seletor REAL de produto (Radix Select) e escolhe a opção.
+    const trigger = screen
+      .getAllByRole("combobox")
+      .find((element) => element.parentElement?.textContent?.includes("Produto associado"));
+    expect(trigger).toBeTruthy();
+    fireEvent.keyDown(trigger!, { key: "Enter" });
+
+    const option = await screen.findByRole("option", {
+      name: /Toner para Lexmark CX735 — Amarelo/,
+    });
+    fireEvent.click(option);
+
+    // 1) Índice correto e patch manual completo.
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(onUpdate.mock.calls[0][0]).toBe(0);
+    const patch = onUpdate.mock.calls[0][1];
+    expect(patch).toEqual(manualProductAssociationPatch(PRODUCT._id));
+    expect(patch.productId).toBe(PRODUCT._id);
+    expect(patch.matchStatus).toBe("found");
+    expect(patch.matchSource).toBe("manual");
+    expect(patch.associationType).toBe("manual");
+    expect(patch.matchReason).toBeUndefined();
+
+    // 2) A linha deixa de ser ambígua na interface.
+    expect(await screen.findByText("Encontrado")).toBeTruthy();
+    expect(screen.queryByText(TIE)).toBeNull();
+    expect(screen.queryByText("Confirme a associação")).toBeNull();
+    expect(screen.getByText("Suprimentos")).toBeTruthy();
+    expect(screen.getByText(/manual/)).toBeTruthy();
   });
 
   it("associação manual limpa o motivo da pendência e marca a origem manual", () => {
