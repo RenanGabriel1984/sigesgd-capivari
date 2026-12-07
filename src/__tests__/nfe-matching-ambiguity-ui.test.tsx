@@ -119,6 +119,45 @@ describe("conferência NF-e — motivo de ambiguidade de produto", () => {
     ).toBeTruthy();
   });
 
+  it("linha empatada não apresenta produto pré-selecionado", () => {
+    const TIE =
+      "Mais de um produto com a mesma pontuação — selecione o produto correto manualmente";
+    renderTable([
+      row({
+        matchScore: 96,
+        matchReason: TIE,
+        associationType: "automatic",
+      }),
+    ]);
+    expect(screen.getByText(TIE)).toBeTruthy();
+    expect(screen.getByText("Confirme a associação")).toBeTruthy();
+    // Nenhum produto associado: sem selo de categoria e sem "Sem categoria".
+    expect(screen.queryByText("Sem categoria")).toBeNull();
+    expect(screen.queryByText("Suprimentos")).toBeNull();
+  });
+
+  it("operador consegue associar manualmente o produto correto após um empate", () => {
+    const TIE =
+      "Mais de um produto com a mesma pontuação — selecione o produto correto manualmente";
+    const patch = manualProductAssociationPatch(PRODUCT._id);
+    expect(patch.matchReason).toBeUndefined();
+    expect(patch.associationType).toBe("manual");
+
+    renderTable([row({ ...patch })]);
+    expect(screen.queryByText(TIE)).toBeNull();
+    expect(screen.getByText("Encontrado")).toBeTruthy();
+    expect(screen.getByText("Suprimentos")).toBeTruthy();
+    expect(screen.getByText(/manual/)).toBeTruthy();
+  });
+
+  it("o seletor de produto aplica o patch manual (limpa a ambiguidade)", () => {
+    const TABLE = readFileSync(
+      resolve(__dirname, "..", "..", "src", "components", "NfeReviewTable.tsx"),
+      "utf8",
+    );
+    expect(TABLE).toContain("manualProductAssociationPatch(value === \"none\" ? \"\" : value)");
+  });
+
   it("associação manual limpa o motivo da pendência e marca a origem manual", () => {
     const patch = manualProductAssociationPatch(PRODUCT._id);
     expect(patch.matchReason).toBeUndefined();

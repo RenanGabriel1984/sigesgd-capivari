@@ -259,6 +259,51 @@ describe("NFE-AMB — identificadores duplicados bloqueiam a associação autom�
     ).toBe(false);
   });
 
+  it("empate entre candidatos de alta pontuação fica pendente, sem productId", () => {
+    const tieProducts: ProductForMatch[] = [
+      { _id: "dup-alta-1", name: "Toner para Lexmark CX735 — Preto", brand: "Lexmark", model: "CX735" },
+      { _id: "dup-alta-2", name: "Toner para Lexmark CX735 — Preto", brand: "Lexmark", model: "CX735" },
+    ];
+    const result = matchNfeProduct(item({ code: "", description: "CART. TONER PRETO CX735" }), tieProducts);
+    expect(result.status).toBe("possible");
+    expect(result.productId).toBeUndefined();
+    expect(result.ambiguous).toBe(true);
+    expect(result.score).toBeGreaterThanOrEqual(90);
+    expect(result.reason).toBe(
+      "Mais de um produto com a mesma pontuação — selecione o produto correto manualmente",
+    );
+    expect(canContinueNfeReview([{ productId: result.productId ?? "", matchStatus: result.status }])).toBe(false);
+  });
+
+  it("empate entre candidatos de pontuação inferior a 90 também fica pendente", () => {
+    const tieProducts: ProductForMatch[] = [
+      { _id: "dup-baixa-1", name: "Toner Genérico Compatível" },
+      { _id: "dup-baixa-2", name: "Toner Genérico Compatível" },
+    ];
+    const result = matchNfeProduct(
+      item({ code: "", description: "TONER GENERICO COMPATIVEL IMPRESSORA" }),
+      tieProducts,
+    );
+    expect(result.status).toBe("possible");
+    expect(result.productId).toBeUndefined();
+    expect(result.ambiguous).toBe(true);
+    expect(result.score).toBeLessThan(90);
+    expect(result.reason).toBe(
+      "Mais de um produto com a mesma pontuação — selecione o produto correto manualmente",
+    );
+    expect(canContinueNfeReview([{ productId: result.productId ?? "", matchStatus: result.status }])).toBe(false);
+  });
+
+  it("correspondência única na mesma faixa de pontuação continua sendo associada", () => {
+    const unique = matchNfeProduct(item({ code: "", description: "CART. TONER PRETO CX735" }), [
+      { _id: "unico", name: "Toner para Lexmark CX735 — Preto", brand: "Lexmark", model: "CX735" },
+    ]);
+    expect(unique).toMatchObject({ productId: "unico", status: "found" });
+    expect(unique.productId).toBe("unico");
+    expect(unique.ambiguous).toBeUndefined();
+    expect(canContinueNfeReview([{ productId: unique.productId ?? "", matchStatus: unique.status }])).toBe(true);
+  });
+
   it("nenhuma ambiguidade permite avançar sem associação manual", () => {
     const ambiguous = matchNfeProduct(item({ ean: GTIN, description: "PRODUTO SEM DESCRICAO CONHECIDA" }), [
       withEan("prod-a", "Toner A", GTIN),

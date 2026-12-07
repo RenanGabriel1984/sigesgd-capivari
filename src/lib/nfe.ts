@@ -122,9 +122,10 @@ export interface ProductMatch {
   source?: ProductMatchSource;
   reason?: string;
   /**
-   * true quando um identificador EXATO (GTIN, alias ou código interno) aponta
-   * para mais de um produto. Nunca há `productId` nem tentativa de resolver
-   * pela ordem da lista: a linha fica pendente para associação manual.
+   * true quando há mais de um produto igualmente compatível — identificador
+   * EXATO (GTIN, alias ou código interno) duplicado ou empate na melhor
+   * pontuação. Nunca há `productId` nem tentativa de resolver pela ordem da
+   * lista: a linha fica pendente para associação manual.
    */
   ambiguous?: boolean;
 }
@@ -812,9 +813,18 @@ export function matchNfeProduct(
   if (candidates.length === 0) return { status: "not_found", score: 0, reason: "Nenhum produto seguro ou suficientemente parecido" };
   candidates.sort((a, b) => b.score - a.score);
   const top = candidates[0];
-  if (candidates.length > 1 && candidates[1].score === top.score && top.status === "found") {
-    // Empate: continua pendente (o avanço está bloqueado) e o operador decide.
-    return { ...top, status: "possible", score: Math.min(top.score - 1, 85), source: "approximate", ambiguous: true, reason: "Mais de um produto com a mesma pontuação — confirme" };
+  // Empate na MELHOR pontuação — inclusive entre candidatos "possible" — é
+  // ambiguidade: nenhum produto é selecionado pela ordem da lista. A pontuação
+  // original é preservada e o avanço continua bloqueado até a escolha manual.
+  const tiedForBest = candidates.filter((candidate) => candidate.score === top.score);
+  if (tiedForBest.length > 1) {
+    return {
+      status: "possible",
+      score: top.score,
+      source: top.source,
+      ambiguous: true,
+      reason: "Mais de um produto com a mesma pontuação — selecione o produto correto manualmente",
+    };
   }
   return top;
 }
