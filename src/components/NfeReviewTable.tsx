@@ -37,6 +37,7 @@ import {
   type NfeItemOriginalValues,
 } from "@/lib/nfe-item-edit";
 import {
+  manualProductAssociationPatch,
   type NfeItem,
   type ProductAssociationType,
   type ProductForMatch,
@@ -236,6 +237,16 @@ export function NfeReviewTable({
                     </>
                   )}
                 </div>
+
+                {/* Motivo objetivo da pendência — logo abaixo do status.
+                    Ambiguidade de GTIN/alias/código interno aparece aqui, para
+                    o operador saber que a associação é manual (e não que o
+                    produto simplesmente não existe). */}
+                {review.matchStatus !== "found" && review.matchReason && (
+                  <div className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-900 break-words">
+                    {review.matchReason}
+                  </div>
+                )}
 
                 {/* Descrição: quebra de linha, nunca invade a coluna vizinha */}
                 <p className="text-sm font-medium min-w-0 max-w-full break-words">
@@ -470,12 +481,10 @@ export function NfeReviewTable({
                     <Select
                       value={review.productId || "none"}
                       onValueChange={(value) =>
-                        onUpdate(index, {
-                          productId: value === "none" ? "" : value,
-                          matchStatus: value === "none" ? "not_found" : "found",
-                          matchScore: value === "none" ? 0 : 100,
-                          associationType: "manual",
-                        })
+                        onUpdate(
+                          index,
+                          manualProductAssociationPatch(value === "none" ? "" : value),
+                        )
                       }
                     >
                       <SelectTrigger className="mt-1 h-8 w-full min-w-0">
@@ -512,7 +521,7 @@ export function NfeReviewTable({
                         Cadastrar novo produto
                       </Button>
                     )}
-                    {review.matchReason && (
+                    {review.matchStatus === "found" && review.matchReason && (
                       <span className="text-[10px] text-muted-foreground pb-1.5">
                         {review.matchReason}
                       </span>

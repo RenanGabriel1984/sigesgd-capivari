@@ -114,6 +114,10 @@ import { useAuth } from "@/hooks/use-auth";
 const DANFE_SOURCE_OBSERVATION =
   "Dados extraídos por OCR de DANFE/PDF/imagem — conferir antes de confirmar.";
 
+/** Motivo genérico quando o vínculo automático de fornecedor é ambíguo. */
+const SUPPLIER_AMBIGUITY_FALLBACK =
+  "Mais de um cadastro corresponde a este CNPJ/nome. Selecione o fornecedor correto manualmente";
+
 /** Data-limite da carga inicial de implantação (badge "Estoque de implantação"). */
 const IMPLEMENTATION_STOCK_DATE = "2026-09-01";
 
@@ -372,6 +376,10 @@ function EntriesPage() {
   const [nfe, setNfe] = useState<NfeData>(EMPTY_NFE);
   const [sourceLabel, setSourceLabel] = useState("NF-e");
   const [nfeSupplierId, setNfeSupplierId] = useState<string | null>(null);
+  /** Motivo da pendência quando o matching de fornecedor é ambíguo. */
+  const [nfeSupplierAmbiguity, setNfeSupplierAmbiguity] = useState<
+    string | null
+  >(null);
   const [nfeAccessKey, setNfeAccessKey] = useState("");
   const [nfeAfNumber, setNfeAfNumber] = useState("");
   const [nfeProcessNumber, setNfeProcessNumber] = useState("");
@@ -461,6 +469,7 @@ function EntriesPage() {
   const handleSupplierCreated = useCallback((newId: string) => {
     setcSupplierId(newId);
     setNfeSupplierId(newId);
+    setNfeSupplierAmbiguity(null);
     setSupplierOpen(false);
     setNewSupplierName("");
     setNewSupplierCnpj("");
@@ -500,6 +509,11 @@ function EntriesPage() {
       }
       const match = findSupplierMatch(parsed, supplierList);
       setNfeSupplierId(match.found && match.supplierId ? match.supplierId : null);
+      setNfeSupplierAmbiguity(
+        match.ambiguous
+          ? (match.ambiguityReason ?? SUPPLIER_AMBIGUITY_FALLBACK)
+          : null,
+      );
       setNfeStep("products");
       setXmlOpen(false);
       setNfeOpen(true);
@@ -568,6 +582,15 @@ function EntriesPage() {
         ? result.supplierId
         : match.found && match.supplierId
           ? match.supplierId
+          : null,
+    );
+    // Seleção explícita da leitura da DANFE não é ambiguidade; o aviso só
+    // aparece quando o vínculo automático foi bloqueado.
+    setNfeSupplierAmbiguity(
+      result.supplierId
+        ? null
+        : match.ambiguous
+          ? (match.ambiguityReason ?? SUPPLIER_AMBIGUITY_FALLBACK)
           : null,
     );
     setNfeStep("products");
@@ -1606,7 +1629,11 @@ function EntriesPage() {
                   <Label className="text-muted-foreground">Fornecedor</Label>
                   <SupplierSelect
                     value={nfeSupplierId}
-                    onChange={setNfeSupplierId}
+                    onChange={(supplierId) => {
+                      // Escolha manual do operador encerra a ambiguidade.
+                      setNfeSupplierId(supplierId);
+                      setNfeSupplierAmbiguity(null);
+                    }}
                     suppliers={supplierList}
                   />
                   {nfeSupplier ? (
@@ -1625,6 +1652,19 @@ function EntriesPage() {
                           CNPJ pendente de conferência
                         </p>
                       )}
+                    </div>
+                  ) : nfeSupplierAmbiguity ? (
+                    <div className="min-w-0 space-y-0.5">
+                      {/* Ambiguidade NÃO é "fornecedor não cadastrado": o
+                          cadastro existe, mas o vínculo automático foi
+                          bloqueado. O seletor acima continua disponível. */}
+                      <p className="text-sm text-amber-700 min-w-0 max-w-full break-words">
+                        {nfeSupplierAmbiguity}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Associação automática bloqueada — confira os cadastros no
+                        seletor acima.
+                      </p>
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">

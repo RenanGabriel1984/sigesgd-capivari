@@ -96,10 +96,11 @@ describe("VALIDAÇÃO FINAL — matching Gomaq 372043 × catálogo completo (53 
     // Item 5 (AltaLink Ciano) é o "possible" — conflito com Toner AltaLink — Preto.
     const [item5] = resultados;
     const it5 = resultados[4];
-    const altaLinkPossible = CATALOGO_COMPLETO.find((p: any) => p.name === "Toner AltaLink — Preto")._id;
     expect(it5.status).toBe("possible");
-    expect(it5.productId).toBe(altaLinkPossible);
-    expect(it5.source).toBe("approximate");
+    // Empate: NENHUM produto fica pré-selecionado (nem o primeiro da lista).
+    expect(it5.productId).toBeUndefined();
+    expect(it5.ambiguous).toBe(true);
+    expect(it5.source).toBeDefined();
     expect(it5.reason).toMatch(/Mais de um produto/i);
   });
 

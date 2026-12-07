@@ -3,6 +3,7 @@ import {
   buildEntryDraftFromNfe,
   canContinueNfeReview,
   findEntryByAccessKey,
+  manualProductAssociationPatch,
   mapNfeUnit,
   matchNfeProduct,
   normalizeText,
@@ -119,10 +120,205 @@ describe("NFE-MATCH-01..11", () => {
     expect(findEntryByAccessKey([{ _id: "entry-1", entryNumber: "ENT-2026-000001", accessKey: parsed.accessKey }], key)?.entryNumber).toBe("ENT-2026-000001");
   });
 
+  it("NFE-MATCH-11b: associação manual limpa o motivo e registra origem manual", () => {
+    const patch = manualProductAssociationPatch("cx-cyan");
+    expect(patch).toEqual({
+      productId: "cx-cyan",
+      matchStatus: "found",
+      matchScore: 100,
+      matchSource: "manual",
+      matchReason: undefined,
+      associationType: "manual",
+    });
+    const cleared = manualProductAssociationPatch("");
+    expect(cleared.productId).toBe("");
+    expect(cleared.matchStatus).toBe("not_found");
+    expect(cleared.matchReason).toBeUndefined();
+  });
+
   it("normalização preserva modelo, capacidade, cor e código", () => {
     expect(normalizeText("CART. TONER PRETO 28K CX-735 (81C8XK0)")).toContain("28k");
     expect(normalizeText("CX-735")).toBe("cx735");
     expect(normalizeText("CART. TONER AMARELO 16.2K CX 735 (81C8XY0)")).toContain("amarelo");
     expect(normalizeText("CART. TONER AMARELO 16.2K CX 735 (81C8XY0)")).toContain("81c8xy0");
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Ambiguidade de identificadores exatos (GTIN, alias, código interno)
+// Nenhum caso ambíguo pode selecionar o primeiro produto da lista.
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("NFE-AMB — identificadores duplicados bloqueiam a associação automática", () => {
+  const GTIN = "7891234567895";
+
+  const withEan = (id: string, name: string, ean: string | null): ProductForMatch => ({
+    _id: id,
+    name,
+    ean,
+  });
+
+  it("GTIN único continua sendo associado automaticamente", () => {
+    const result = matchNfeProduct(item({ ean: GTIN, description: "PRODUTO SEM DESCRICAO CONHECIDA" }), [
+      withEan("prod-a", "Toner A", GTIN),
+      withEan("prod-b", "Toner B", "7891234567896"),
+    ]);
+    expect(result).toMatchObject({ productId: "prod-a", status: "found", source: "ean" });
+  });
+
+  it("GTIN duplicado entre produtos distintos fica pendente, sem productId", () => {
+    const result = matchNfeProduct(item({ ean: GTIN, description: "PRODUTO SEM DESCRICAO CONHECIDA" }), [
+      withEan("prod-a", "Toner A", GTIN),
+      withEan("prod-b", "Toner B", GTIN),
+    ]);
+    expect(result.status).toBe("possible");
+    expect(result.productId).toBeUndefined();
+    expect(result.ambiguous).toBe(true);
+    expect(result.reason).toMatch(/GTIN\/EAN duplicado/);
+  });
+
+  it("GTIN duplicado NÃO recorre à descrição para esconder a ambiguidade", () => {
+    // A descrição aponta claramente para um dos produtos; ainda assim a
+    // duplicidade do identificador exato bloqueia a associação automática.
+    const result = matchNfeProduct(
+      item({ ean: GTIN, description: "TONER LEXMARK CX735 AMARELO" }),
+      [
+        withEan("prod-a", "Toner para Lexmark CX735 — Amarelo", GTIN),
+        withEan("prod-b", "Toner para Lexmark CX735 — Amarelo", GTIN),
+      ],
+    );
+    expect(result.productId).toBeUndefined();
+    expect(result.status).toBe("possible");
+  });
+
+  it("código interno único continua funcionando", () => {
+    const result = matchNfeProduct(item({ code: "INT-001", description: "PRODUTO X" }), [
+      { _id: "prod-a", name: "Toner A", internalCode: "INT-001" },
+      { _id: "prod-b", name: "Toner B", internalCode: "INT-002" },
+    ]);
+    expect(result).toMatchObject({ productId: "prod-a", status: "found", source: "internal_code" });
+  });
+
+  it("código interno duplicado entre produtos ativos fica pendente", () => {
+    const result = matchNfeProduct(item({ code: "INT-001", description: "PRODUTO X" }), [
+      { _id: "prod-a", name: "Toner A", internalCode: "INT-001" },
+      { _id: "prod-b", name: "Toner B", internalCode: "int 001" },
+    ]);
+    expect(result.status).toBe("possible");
+    expect(result.productId).toBeUndefined();
+    expect(result.ambiguous).toBe(true);
+    expect(result.reason).toMatch(/Código interno duplicado/);
+  });
+
+  it("aliases duplicados que apontam para o MESMO produto continuam automáticos", () => {
+    const result = matchNfeProduct(item(), products, {
+      supplierId: "supplier-gomaq",
+      aliases: [
+        { _id: "alias-1", supplierId: "supplier-gomaq", supplierCode: "GOMAQ-001", normalizedDescription: "", productId: "cx-cyan" },
+        { _id: "alias-2", supplierId: "supplier-gomaq", supplierCode: "GOMAQ-001", normalizedDescription: "", productId: "cx-cyan" },
+      ],
+    });
+    expect(result).toMatchObject({ productId: "cx-cyan", status: "found", source: "supplier_alias" });
+  });
+
+  it("aliases que apontam para produtos DIFERENTES ficam pendentes", () => {
+    const result = matchNfeProduct(item(), products, {
+      supplierId: "supplier-gomaq",
+      aliases: [
+        { _id: "alias-1", supplierId: "supplier-gomaq", supplierCode: "GOMAQ-001", normalizedDescription: "", productId: "cx-cyan" },
+        { _id: "alias-2", supplierId: "supplier-gomaq", supplierCode: "GOMAQ-001", normalizedDescription: "", productId: "cx-black" },
+      ],
+    });
+    expect(result.status).toBe("possible");
+    expect(result.productId).toBeUndefined();
+    expect(result.ambiguous).toBe(true);
+    expect(result.reason).toMatch(/Aliases do fornecedor apontam para produtos diferentes/);
+  });
+
+  it("descrição e modelo continuam respeitando as regras atuais (cor errada não associa)", () => {
+    expect(matchNfeProduct(item(), products)).toMatchObject({ productId: "cx-yellow", status: "found" });
+    const wrongColor = matchNfeProduct(
+      item({ description: "CART. TONER VERDE 16.2K CX-735" }),
+      products.filter((product) => product._id.startsWith("cx-")),
+    );
+    expect(wrongColor.status).not.toBe("found");
+  });
+
+  it("empate de descrição/modelo permanece pendente e não libera o avanço", () => {
+    const result = matchNfeProduct(item({ description: "CART. TONER PRETO CX735" }), [
+      { _id: "dup-1", name: "Toner para Lexmark CX735 — Preto", brand: "Lexmark", model: "CX735" },
+      { _id: "dup-2", name: "Toner para Lexmark CX735 — Preto", brand: "Lexmark", model: "CX735" },
+    ]);
+    expect(result.status).toBe("possible");
+    expect(result.ambiguous).toBe(true);
+    expect(result.reason).toMatch(/mesma pontuação/);
+    expect(
+      canContinueNfeReview([
+        { productId: result.productId ?? "", matchStatus: result.status },
+      ]),
+    ).toBe(false);
+  });
+
+  it("empate entre candidatos de alta pontuação fica pendente, sem productId", () => {
+    const tieProducts: ProductForMatch[] = [
+      { _id: "dup-alta-1", name: "Toner para Lexmark CX735 — Preto", brand: "Lexmark", model: "CX735" },
+      { _id: "dup-alta-2", name: "Toner para Lexmark CX735 — Preto", brand: "Lexmark", model: "CX735" },
+    ];
+    const result = matchNfeProduct(item({ code: "", description: "CART. TONER PRETO CX735" }), tieProducts);
+    expect(result.status).toBe("possible");
+    expect(result.productId).toBeUndefined();
+    expect(result.ambiguous).toBe(true);
+    expect(result.score).toBeGreaterThanOrEqual(90);
+    expect(result.reason).toBe(
+      "Mais de um produto com a mesma pontuação — selecione o produto correto manualmente",
+    );
+    expect(canContinueNfeReview([{ productId: result.productId ?? "", matchStatus: result.status }])).toBe(false);
+  });
+
+  it("empate entre candidatos de pontuação inferior a 90 também fica pendente", () => {
+    const tieProducts: ProductForMatch[] = [
+      { _id: "dup-baixa-1", name: "Toner Genérico Compatível" },
+      { _id: "dup-baixa-2", name: "Toner Genérico Compatível" },
+    ];
+    const result = matchNfeProduct(
+      item({ code: "", description: "TONER GENERICO COMPATIVEL IMPRESSORA" }),
+      tieProducts,
+    );
+    expect(result.status).toBe("possible");
+    expect(result.productId).toBeUndefined();
+    expect(result.ambiguous).toBe(true);
+    expect(result.score).toBeLessThan(90);
+    expect(result.reason).toBe(
+      "Mais de um produto com a mesma pontuação — selecione o produto correto manualmente",
+    );
+    expect(canContinueNfeReview([{ productId: result.productId ?? "", matchStatus: result.status }])).toBe(false);
+  });
+
+  it("correspondência única na mesma faixa de pontuação continua sendo associada", () => {
+    const unique = matchNfeProduct(item({ code: "", description: "CART. TONER PRETO CX735" }), [
+      { _id: "unico", name: "Toner para Lexmark CX735 — Preto", brand: "Lexmark", model: "CX735" },
+    ]);
+    expect(unique).toMatchObject({ productId: "unico", status: "found" });
+    expect(unique.productId).toBe("unico");
+    expect(unique.ambiguous).toBeUndefined();
+    expect(canContinueNfeReview([{ productId: unique.productId ?? "", matchStatus: unique.status }])).toBe(true);
+  });
+
+  it("nenhuma ambiguidade permite avançar sem associação manual", () => {
+    const ambiguous = matchNfeProduct(item({ ean: GTIN, description: "PRODUTO SEM DESCRICAO CONHECIDA" }), [
+      withEan("prod-a", "Toner A", GTIN),
+      withEan("prod-b", "Toner B", GTIN),
+    ]);
+    expect(
+      canContinueNfeReview([
+        { productId: ambiguous.productId ?? "", matchStatus: ambiguous.status },
+      ]),
+    ).toBe(false);
+
+    // Associação manual explícita libera a linha e registra a origem.
+    const manual = manualProductAssociationPatch("prod-b");
+    expect(canContinueNfeReview([manual])).toBe(true);
+    expect(manual.associationType).toBe("manual");
+    expect(manual.matchReason).toBeUndefined();
   });
 });
