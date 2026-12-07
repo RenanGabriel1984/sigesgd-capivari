@@ -40,7 +40,7 @@ const OCR_TEXT_PARCIAL = [
 const PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
   0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06,
-  0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44,
+  0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44,
   0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d,
   0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42,
   0x60, 0x82,
@@ -159,4 +159,34 @@ describe("readDanfeFile — caminho real de imagem (PNG sintética)", () => {
     // Itens não reconhecidos permanecem pendentes (sem invenção).
     expect(parsed.items.length).toBe(0);
     expect(diagnostic.resultadoFinal.itensDetectados).toBe(0);
-    expect(diagn
+    expect(diagnostic.resultadoFinal.camposAusentes.length).toBeGreaterThan(0);
+    // Campos ausentes incluem chave de acesso e itens.
+    expect(diagnostic.resultadoFinal.camposAusentes).toContain("Chave de acesso");
+    // Valores não reconhecidos não são preenchidos.
+    expect(parsed.accessKey).toBeUndefined();
+    expect(parsed.totalValue).toBeUndefined();
+  });
+
+  it("falha do OCR (recognize rejeita) preserva diagnóstico e finaliza o worker (terminate)", async () => {
+    ocrState.shouldFail = true;
+    const file = new File([PNG_BYTES], "danfe-sintetica.png", {
+      type: "image/png",
+    });
+
+    let diagnostic: any = null;
+    await readDanfeFile(file, () => {}).catch((err: unknown) => {
+      if (err instanceof DanfeReadError) diagnostic = err.diagnostic;
+    });
+
+    expect(diagnostic).not.toBeNull();
+    expect(diagnostic.arquivo.formato).toBe("imagem");
+    expect(diagnostic.etapas.imagem?.ocrExecutado).toBe(true);
+    expect(diagnostic.erros.length).toBeGreaterThan(0);
+    expect(diagnostic.erros[0]).toContain("OCR indisponível");
+    expect(diagnostic.resultadoFinal.itensDetectados).toBe(0);
+    expect(diagnostic.resultadoFinal.itens).toEqual([]);
+    // recognize foi chamado e rejeitou; worker foi finalizado.
+    expect(ocrState.recognizeCalls).toBeGreaterThan(0);
+    expect(ocrState.terminateCalls).toBeGreaterThan(0);
+  });
+});
