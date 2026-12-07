@@ -3,39 +3,79 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DanfeReadError, readDanfeFile } from "@/components/DanfeImportDialog";
 
+// Dados totalmente fictícios (não reutilizam CNPJ, chave, nota, fornecedor,
+// produto ou endereço de documentos reais).
 const OCR_TEXT = [
-  "DANFE N Fe0012967 NOTA FISCAL ELETRONICA SAO PAULO 1 28/09/26 42260922816315000144550010000029671515440064",
-  "NOTA FISCAL ELETRONICA 002967 NOME / RAZÃO SOCIAL NOME / RAZÃO SOCIAL da Nota Fiscal Eletronica SAIDA",
-  "CNPJ/CPF CNPJ/CPF 22.816.315/0001-44 22.816.315/0001-44",
-  "INCOTECH COMPANY LTDA 22.816.315/0001-44",
-  "RUA RUI BARBOSA, 263 - SALA 01 TUBARÃO/SC - CEP: 88701-600",
-  "MUNICIPIO DE CAPIVARI 44.723.674/0001-90",
-  "1 231071 KIT TECLADO E MOUSE USB SLIM CHOCO 84716053 25,0000 52,94 1.323,50",
-  "1.323,50",
-  "28/09/2026 DANFE folha 1/1",
+  "DANFE - DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRONICA",
+  "Nº 000000001",
+  "SÉRIE 001",
+  "CHAVE DE ACESSO",
+  "11223333444455556666777788889999000011112222",
+  "NATUREZA DA OPERACAO",
+  "VENDA DE MERCADORIA",
+  "FORNECEDOR FICTICIO LTDA",
+  "11.222.333/0001-99",
+  "RUA EXEMPLO, 123 - CENTRO",
+  "CIDADE FICTICIA",
+  "UF",
+  "CEP: 00000-000",
+  "DATA DE EMISSÃO 01/01/2025",
+  "DESTINATARIO / REMETENTE",
+  "CLIENTE FICTICIO LTDA",
+  "CNPJ: 99.888.777/0001-66",
+  "DADOS DOS PRODUTOS / SERVICOS",
+  "1 99999 KIT TESTE FICTICIO 10 UN 12,34 123,40",
+  "VALOR TOTAL DA NF R$ 123,40",
 ].join("\n");
 
+const OCR_TEXT_PARCIAL = [
+  "DANFE - DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRONICA",
+  "Nº 000000001",
+  "SÉRIE 001",
+  "FORNECEDOR FICTICIO LTDA",
+  "11.222.333/0001-99",
+].join("\n");
+
+// PNG sintético válido (1x1).
+const PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
+  0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06,
+  0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44,
+  0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d,
+  0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42,
+  0x60, 0x82,
+]);
+
 const ocrState = vi.hoisted(() => ({
-  calls: 0,
+  createWorkerCalls: 0,
+  recognizeCalls: 0,
+  terminateCalls: 0,
   shouldFail: false,
   text: "",
+  lastRecognizeText: "",
 }));
 
 vi.mock("tesseract.js", () => ({
   createWorker: vi.fn(async () => {
-    ocrState.calls += 1;
-    if (ocrState.shouldFail) {
-      throw new Error("OCR indisponível no ambiente de teste");
-    }
-    return {
-      recognize: vi.fn(async () => ({ data: { text: ocrState.text } })),
-      terminate: vi.fn(async () => {}),
+    ocrState.createWorkerCalls += 1;
+    const worker = {
+      recognize: vi.fn(async () => {
+        ocrState.recognizeCalls += 1;
+        if (ocrState.shouldFail) {
+          throw new Error("OCR indisponível no ambiente de teste");
+        }
+        ocrState.lastRecognizeText = ocrState.text;
+        return { data: { text: ocrState.text } };
+      }),
+      terminate: vi.fn(async () => {
+        ocrState.terminateCalls += 1;
+      }),
     };
+    return worker;
   }),
 }));
 
 beforeAll(() => {
-  ocrState.calls = 0;
   ocrState.text = OCR_TEXT;
 
   (globalThis as any).URL.createObjectURL = vi.fn(() => "blob:fake-image");
@@ -71,14 +111,17 @@ beforeAll(() => {
 });
 
 afterEach(() => {
-  ocrState.calls = 0;
+  ocrState.createWorkerCalls = 0;
+  ocrState.recognizeCalls = 0;
+  ocrState.terminateCalls = 0;
   ocrState.shouldFail = false;
   ocrState.text = OCR_TEXT;
+  ocrState.lastRecognizeText = "";
 });
 
 describe("readDanfeFile — caminho real de imagem (PNG sintética)", () => {
   it("classifica como imagem, chama OCR e usa o texto retornado pelo OCR", async () => {
-    const file = new File([new Uint8Array([137, 80, 78, 71])], "danfe-sintetica.png", {
+    const file = new File([PNG_BYTES], "danfe-sintetica.png", {
       type: "image/png",
     });
 
@@ -90,32 +133,30 @@ describe("readDanfeFile — caminho real de imagem (PNG sintética)", () => {
     expect(diagnostic.etapas.imagem?.ocrExecutado).toBe(true);
     expect(diagnostic.etapas.decisaoOcr.executado).toBe(true);
     expect(diagnostic.etapas.decisaoOcr.motivo).toContain("Arquivo de imagem");
-    expect(ocrState.calls).toBeGreaterThan(0);
+    // Contagem explícita de recognize (não apenas createWorker).
+    expect(ocrState.recognizeCalls).toBeGreaterThan(0);
+    expect(ocrState.recognizeCalls).toBeGreaterThanOrEqual(ocrState.createWorkerCalls);
 
-    expect(parsed.emitterName).toContain("INCOTECH");
+    // O texto retornado por recognize é a origem dos campos interpretados.
+    expect(ocrState.lastRecognizeText).toBe(OCR_TEXT);
     expect(parsed.items.length).toBeGreaterThan(0);
+    expect(parsed.items[0].description).toContain("KIT TESTE FICTICIO");
     expect(diagnostic.resultadoFinal.itensDetectados).toBe(parsed.items.length);
     expect(diagnostic.resultadoFinal.camposAusentes.length).toBeGreaterThan(0);
     expect(diagnostic.etapas.imagem?.textoPaginaCaracteres).toBeGreaterThan(0);
   });
 
-  it("falha do OCR preserva o diagnóstico parcial com erro real", async () => {
-    ocrState.shouldFail = true;
-    const file = new File([new Uint8Array([137, 80, 78, 71])], "danfe-sintetica.png", {
+  it("OCR parcial mantém itens/campos não reconhecidos pendentes, sem preencher ausentes", async () => {
+    ocrState.text = OCR_TEXT_PARCIAL;
+    const file = new File([PNG_BYTES], "danfe-parcial.png", {
       type: "image/png",
     });
 
-    let diagnostic: any = null;
-    await readDanfeFile(file, () => {}).catch((err: unknown) => {
-      if (err instanceof DanfeReadError) diagnostic = err.diagnostic;
-    });
+    const { parsed, diagnostic } = await readDanfeFile(file, () => {});
 
-    expect(diagnostic).not.toBeNull();
     expect(diagnostic.arquivo.formato).toBe("imagem");
-    expect(diagnostic.etapas.imagem?.ocrExecutado).toBe(true);
-    expect(diagnostic.erros.length).toBeGreaterThan(0);
-    expect(diagnostic.erros[0]).toContain("OCR indisponível");
+    expect(ocrState.recognizeCalls).toBeGreaterThan(0);
+    // Itens não reconhecidos permanecem pendentes (sem invenção).
+    expect(parsed.items.length).toBe(0);
     expect(diagnostic.resultadoFinal.itensDetectados).toBe(0);
-    expect(diagnostic.resultadoFinal.itens).toEqual([]);
-  });
-});
+    expect(diagn
