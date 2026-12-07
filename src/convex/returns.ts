@@ -5,6 +5,7 @@ import { requireSingleValidGlobalStock, validateUniqueScopedStockRows } from "..
 import { assertProductLedgerConsistent, assertProductReservationConsistent, recordLotMovementAllocations } from "./lotLocationLedger";
 import { resolveConsistentMovementArea } from "../lib/stock-movement-area";
 import { planLotReturnAllocations } from "../lib/return-lot-allocation";
+import { resolveLegacyLotReference } from "../lib/legacy-return-lot";
 import {
   validateReturnQuantity,
   returnedQuantityForExit,
@@ -47,11 +48,21 @@ export const list = query({
     const returns = await ctx.db.query("returns").order("desc").collect();
     return Promise.all(returns.map(async (r: any) => {
       const product = await ctx.db.get(r.productId);
-      const lot = r.lotId ? await ctx.db.get(r.lotId) : null;
+      const exit: any = r.exitMovementId ? await ctx.db.get(r.exitMovementId) : null;
+      let lot: any = r.lotId ? await ctx.db.get(r.lotId) : null;
+      let lotReferenceSource: "return_record" | "linked_exit" | null = lot ? "return_record" : null;
+      // Compatibilidade histórica: devoluções antigas podem não registrar lotId,
+      // embora a saída original ainda guarde o ID ou número exato do lote.
+      if (!lot && exit?.lotId) {
+        const productLots = await ctx.db.query("lots")
+          .withIndex("by_product", (q: any) => q.eq("productId", r.productId))
+          .collect();
+        lot = resolveLegacyLotReference(productLots, exit.lotId);
+        if (lot) lotReferenceSource = "linked_exit";
+      }
       const returnedBy = await ctx.db.get(r.returnedByUserId);
       const receivedBy = r.receivedByUserId ? await ctx.db.get(r.receivedByUserId) : null;
       const request = r.requestId ? await ctx.db.get(r.requestId) : null;
-      const exit: any = r.exitMovementId ? await ctx.db.get(r.exitMovementId) : null;
       const location = r.locationId ? await ctx.db.get(r.locationId) : null;
       const area = r.areaId
         ? await ctx.db.get(r.areaId)
@@ -76,7 +87,7 @@ export const list = query({
           quantity: allocation.quantity,
         };
       }));
-      return { ...r, product, lot, area, returnedBy, receivedBy, request, exit, location, lotAllocations };
+      return { ...r, product, lot, lotReferenceSource, area, returnedBy, receivedBy, request, exit, location, lotAllocations };
     }));
   },
 });

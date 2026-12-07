@@ -348,7 +348,9 @@ export default function ReturnsPage() {
                             ? r.lotAllocations.map((allocation: any, index: number) => (
                                 <div key={index}>{allocation.lotNumber} · {allocation.sourceLocationName} → {allocation.destinationLocationName}: <span className="font-mono">{allocation.quantity}</span></div>
                               ))
-                            : r.lot?.lotNumber ?? "—"}
+                            : r.lot?.lotNumber
+                              ? <>{r.lot.lotNumber}{r.lotReferenceSource === "linked_exit" ? <span className="text-muted-foreground"> · saída original</span> : null}</>
+                              : "—"}
                         </TableCell>
                         <TableCell className="text-xs">
                           {r.condition
