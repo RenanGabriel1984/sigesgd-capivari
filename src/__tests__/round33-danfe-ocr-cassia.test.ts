@@ -305,8 +305,13 @@ describe("R34 — DANFE Cássia: descrições divergentes entre fontes e subtota
 
     expect(parsed.items).toHaveLength(1);
     const [item] = parsed.items;
-    expect(item.code).toBe("765");
+    expect(item.code).toBe("");
+    expect(item.ocrCodeVariants).toEqual(["765"]);
     expect(item.description).toBe("");
+    expect(item.ocrDescriptionVariants).toEqual([
+      "Coca Ar VAGUO So0GR",
+      "Cosan Ar VAGUO So0GR",
+    ]);
     expect(item.quantity).toBe(50);
     expect(item.unitValue).toBeCloseTo(32.26, 2);
     expect(item.totalValue).toBeCloseTo(1613, 2);
@@ -324,8 +329,8 @@ describe("R34 — DANFE Cássia: descrições divergentes entre fontes e subtota
       "2 2770 CAFE EXTRA FORTE 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
     ].join("\\n");
     const regiao = [
-      "1 2769 CAFE TRADICIONAL 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
-      "2 2770 CAFE EXTRA FORTE 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
+      "1 2769 CAFE TRADICIONAI 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
+      "2 2770 CAFE EXTRA F0RTE 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
     ].join("\\n");
 
     const parsed = parseComFontes(pagina, [regiao]);
