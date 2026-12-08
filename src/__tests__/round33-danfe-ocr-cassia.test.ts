@@ -24,6 +24,7 @@ import {
   mergeDanfeSources,
   parseDanfeText,
   reconcileDanfeItems,
+  validateDanfeFields,
 } from "@/lib/danfe-ocr";
 
 /** Linha real do diagnóstico — preservada EXATAMENTE como veio do OCR. */
@@ -323,6 +324,10 @@ describe("R34 — DANFE Cássia: descrições divergentes entre fontes e subtota
     expect(item.totalValue).toBeCloseTo(1613, 2);
     expect(item.needsReview).toBe(true);
     expect(item.reviewNotes?.join(" ")).toMatch(/descrição divergente/i);
+    // A conta é matematicamente coerente mesmo sem identidade resolvida.
+    // A pendência de descrição/associação continua obrigatória na conferência.
+    const itemValidation = validateDanfeFields(parsed).find((field) => field.campo === "items");
+    expect(itemValidation?.ok).toBe(true);
     expect(item.rawLine).toContain("Coca Ar VAGUO So0GR");
     expect(item.rawLine).toContain("Cosan Ar VAGUO So0GR");
     // A duplicata não soma o valor do café duas vezes.
@@ -371,6 +376,25 @@ describe("R34 — DANFE Cássia: descrições divergentes entre fontes e subtota
     const parsed = parseComFontes(pagina, [regiao]);
     expect(parsed.items).toHaveLength(2);
     expect(parsed.items.map((item) => item.index)).toEqual([1, 2]);
+  });
+
+  it("reprova a validação dos itens quando qualquer linha tem divergência matemática", () => {
+    const parsed = {
+      ok: true,
+      items: [
+        {
+          code: "",
+          description: "",
+          quantity: 50,
+          unit: "POT",
+          unitValue: 32.26,
+          totalValue: 1600,
+        },
+      ],
+    };
+    const itemValidation = validateDanfeFields(parsed).find((field) => field.campo === "items");
+    expect(itemValidation?.ok).toBe(false);
+    expect(itemValidation?.note).toMatch(/1 item\(ns\).*sem coerência matemática/i);
   });
 
   it("extrai total dos produtos separadamente do total geral da NF e concilia com as linhas", () => {
