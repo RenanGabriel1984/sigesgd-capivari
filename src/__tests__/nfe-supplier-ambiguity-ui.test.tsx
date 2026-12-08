@@ -26,12 +26,12 @@ const state = vi.hoisted(() => {
     {
       _id: "sup_alfa",
       legalName: "Fornecedor Sintético Alfa",
-      cnpj: "12.345.678/0001-90",
+      cnpj: "11.222.333/0001-81",
     },
     {
       _id: "sup_beta",
       legalName: "Fornecedor Sintético Beta",
-      cnpj: "12345678000190",
+      cnpj: "11222333000181",
     },
   ];
 
@@ -109,14 +109,17 @@ import { findSupplierMatch } from "@/lib/nfe";
 const AMBIGUITY_MESSAGE =
   "Mais de um cadastro corresponde a este CNPJ. Selecione o fornecedor correto manualmente";
 
-const ACCESS_KEY = "42260922816315000144550010000029671515440064";
+// Chave de acesso sintética, coerente com o XML abaixo:
+// cUF 42 · AAMM 2609 (09/2026) · CNPJ 11222333000181 · modelo 55 · série 001
+// · nNF 000000123 · tpEmis 1 · cNF 51544006 · DV 9.
+const ACCESS_KEY = "42260911222333000181550010000001231515440069";
 
 /** XML sintético cujo emitente tem o CNPJ duplicado nos cadastros. */
 const NFE_XML = `<?xml version="1.0" encoding="UTF-8"?>
   <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
     <NFe><infNFe Id="NFe${ACCESS_KEY}" versao="4.00">
       <ide><cUF>42</cUF><natOp>VENDA</natOp><mod>55</mod><serie>001</serie><nNF>000000123</nNF><dhEmi>2026-09-28T10:00:00-03:00</dhEmi></ide>
-      <emit><CNPJ>12345678000190</CNPJ><xNome>FORNECEDOR SINTETICO DUPLICADO</xNome></emit>
+      <emit><CNPJ>11222333000181</CNPJ><xNome>FORNECEDOR SINTETICO DUPLICADO</xNome></emit>
       <det nItem="1"><prod><cProd>23107</cProd><xProd>ITEM SINTETICO DE TESTE</xProd><NCM>84716050</NCM><CFOP>5102</CFOP><uCom>PC</uCom><qCom>1.0000</qCom><vUnCom>10.0000</vUnCom><vProd>10.00</vProd><cEAN>SEM GTIN</cEAN></prod></det>
       <total><ICMSTot><vNF>10.00</vNF></ICMSTot></total>
     </infNFe></NFe>
@@ -174,7 +177,7 @@ async function importXmlOnRealScreen() {
 describe("conferência NF-e — ambiguidade de fornecedor (tela real de Entradas)", () => {
   it("CNPJ duplicado: o matching real não escolhe nenhum cadastro", () => {
     const match = findSupplierMatch(
-      { emitterCnpj: "12345678000190", emitterName: "FORNECEDOR SINTETICO DUPLICADO" } as any,
+      { emitterCnpj: "11222333000181", emitterName: "FORNECEDOR SINTETICO DUPLICADO" } as any,
       state.suppliers as any,
     );
 
@@ -201,7 +204,7 @@ describe("conferência NF-e — ambiguidade de fornecedor (tela real de Entradas
 
     // 2. Nenhum fornecedor foi selecionado automaticamente.
     expect(screen.queryByText(/Fornecedor identificado:/)).toBeNull();
-    expect(screen.queryByText(/CNPJ 12\.345\.678\/0001-90/)).toBeNull();
+    expect(screen.queryByText(/CNPJ 11\.222\.333\/0001-81/)).toBeNull();
 
     // 3. O seletor real está presente e utilizável.
     const comboboxes = screen.getAllByRole("combobox");
@@ -232,7 +235,7 @@ describe("conferência NF-e — ambiguidade de fornecedor (tela real de Entradas
     // Razão social (valor do seletor) e CNPJ aparecem juntos no bloco de
     // identificação — o mesmo CNPJ também consta no gatilho do seletor.
     expect(
-      screen.getAllByText(/CNPJ 12\.345\.678\/0001-90/).length,
+      screen.getAllByText(/CNPJ 11\.222\.333\/0001-81/).length,
     ).toBeGreaterThan(0);
 
     // ...e a ambiguidade foi encerrada (mensagem e aviso desapareceram).
