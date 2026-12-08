@@ -178,8 +178,10 @@ function itemAmountsAreCoherent(item: DanfeItem): boolean {
   if (!Number.isFinite(item.unitValue) || !(item.unitValue > 0)) return false;
   if (!Number.isFinite(item.totalValue) || !(item.totalValue > 0)) return false;
   const expected = item.quantity * item.unitValue;
-  const tolerance = Math.max(ITEM_TOTAL_TOLERANCE, expected * 0.01);
-  return Math.abs(expected - item.totalValue) <= tolerance;
+  // A tolerância é monetária e fixa (R$ 0,05), igual à conferência
+  // posterior do item. Percentual de 1% aceitaria diferenças relevantes
+  // em notas de valor alto (ex.: R$ 13,00 em um item de R$ 1.613,00).
+  return Math.abs(expected - item.totalValue) <= ITEM_TOTAL_TOLERANCE;
 }
 
 function isValidDateString(value: string | undefined): boolean {
@@ -308,7 +310,7 @@ export function validateDanfeFields(parsed: DanfeParseResult): DanfeFieldValidat
       "Itens da NF-e",
       allItemsAmountsCoherent,
       parsed.items.length
-        ? `${parsed.items.length - coherentItems.length} item(ns) com quantidade, valor unitário e total ausentes ou matematicamente divergentes.`
+        ? `${parsed.items.length - coherentItems.length} item(ns) sem coerência matemática entre quantidade, valor unitário e total.`
         : "Nenhum item identificado com segurança.",
     ),
   ];
