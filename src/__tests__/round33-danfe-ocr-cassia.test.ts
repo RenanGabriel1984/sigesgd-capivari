@@ -163,7 +163,7 @@ describe("R33 — duplicidade entre OCR da página e OCR regional", () => {
 
     const conciliacao = reconcileDanfeItems(parsed);
     expect(conciliacao.itemsTotal).toBeCloseTo(1972.46, 2);
-    expect(conciliacao.documentTotal).toBeCloseTo(1972.46, 2);
+    expect(conciliacao.productsTotal).toBeCloseTo(1972.46, 2);
     expect(conciliacao.difference).toBeCloseTo(0, 2);
     expect(conciliacao.ok).toBe(true);
   });
@@ -254,7 +254,7 @@ describe("R33 — conciliação dos quatro itens com o total da nota", () => {
     ).toBeCloseTo(1972.46, 2);
     const conciliacao = reconcileDanfeItems(parsed);
     expect(conciliacao.itemsTotal).toBeCloseTo(1972.46, 2);
-    expect(conciliacao.documentTotal).toBeCloseTo(1972.46, 2);
+    expect(conciliacao.productsTotal).toBeCloseTo(1972.46, 2);
     expect(conciliacao.difference).toBeCloseTo(0, 2);
     expect(conciliacao.ok).toBe(true);
 
