@@ -292,3 +292,61 @@ describe("R33 — conciliação dos quatro itens com o total da nota", () => {
     expect(apenasPagina.items.map((item) => item.totalValue)).toEqual([60.12, 60.12]);
   });
 });
+
+
+describe("R34 — DANFE Cássia: descrições divergentes entre fontes e subtotal", () => {
+  it("deduplica Coca/Cosan lidos por página e região, sem escolher nome OCR incorreto", () => {
+    const pagina =
+      "765 Coca Ar VAGUO So0GR - 09012100 020 5.102 POT 50,000000 32,260000 1.613,00 627,28 112,91 0,00 18,0000 0,00";
+    const regiao =
+      "765 Cosan Ar VAGUO So0GR - 09012100 020 5.102 POT 50,000000 32,260000 1.613,00 627,28 112,91 0,00 18,0000 0,00";
+
+    const parsed = parseComFontes(pagina, [regiao]);
+
+    expect(parsed.items).toHaveLength(1);
+    const [item] = parsed.items;
+    expect(item.code).toBe("765");
+    expect(item.description).toBe("");
+    expect(item.quantity).toBe(50);
+    expect(item.unitValue).toBeCloseTo(32.26, 2);
+    expect(item.totalValue).toBeCloseTo(1613, 2);
+    expect(item.needsReview).toBe(true);
+    expect(item.reviewNotes?.join(" ")).toMatch(/descrição divergente/i);
+    expect(item.rawLine).toContain("Coca Ar VAGUO So0GR");
+    expect(item.rawLine).toContain("Cosan Ar VAGUO So0GR");
+    // A duplicata não soma o valor do café duas vezes.
+    expect(parsed.items.reduce((sum, candidate) => sum + candidate.totalValue, 0)).toBeCloseTo(1613, 2);
+  });
+
+  it("não une descrições realmente diferentes só porque os valores coincidem", () => {
+    const pagina = [
+      "1 2769 CAFE TRADICIONAL 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
+      "2 2770 CAFE EXTRA FORTE 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
+    ].join("\\n");
+    const regiao = [
+      "1 2769 CAFE TRADICIONAL 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
+      "2 2770 CAFE EXTRA FORTE 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
+    ].join("\\n");
+
+    const parsed = parseComFontes(pagina, [regiao]);
+    expect(parsed.items).toHaveLength(2);
+  });
+
+  it("extrai total dos produtos separadamente do total geral da NF e concilia com as linhas", () => {
+    const documento = [
+      "VALOR TOTAL DOS PRODUTOS",
+      "1.972,46",
+      "VALOR TOTAL DA NOTA",
+      "2.000,00",
+      LINHA_REAL_OCR,
+      LINHA_CHA_MATE,
+      LINHA_ADOCANTE,
+      LINHA_ACUCAR,
+    ].join("\\n");
+
+    const parsed = parseDanfeText(documento);
+    expect(parsed.productsTotal).toBeCloseTo(1972.46, 2);
+    expect(parsed.totalValue).toBeCloseTo(2000, 2);
+    expect(reconcileDanfeItems(parsed).ok).toBe(true);
+  });
+});
