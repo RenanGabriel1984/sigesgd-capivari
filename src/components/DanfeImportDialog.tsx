@@ -1224,8 +1224,11 @@ export function DanfeImportDialog({
                     <DataCell label="Itens identificados" mono>
                       {String(parsed.items.length)}
                     </DataCell>
+                    <DataCell label="Total dos produtos" mono>
+                      {parsed.productsTotal != null ? formatCurrencyStable(parsed.productsTotal) : "Não identificado"}
+                    </DataCell>
                     <DataCell label="Valor total da NF" mono>
-                      {parsed.totalValue ? formatCurrencyStable(parsed.totalValue) : "—"}
+                      {parsed.totalValue != null ? formatCurrencyStable(parsed.totalValue) : "—"}
                     </DataCell>
                   </dl>
                 </section>
