@@ -101,6 +101,8 @@ export interface DanfeItem {
    * caracteres corrompidos — sem reconstruir nada por conta própria.
    */
   rawLine?: string;
+  /** Códigos lidos por fontes OCR quando a identificação diverge. */
+  ocrCodeVariants?: string[];
   /** Grafias alternativas da descrição lidas entre fontes; uso interno para deduplicar leituras OCR. */
   ocrDescriptionVariants?: string[];
   /** true quando algum campo do item não foi confirmado pela leitura/aritmética. */
@@ -2550,7 +2552,9 @@ export function itemsLookLikeOcrTwin(a: DanfeItem, b: DanfeItem): boolean {
   if (descriptionsA.length === 0 || descriptionsB.length === 0) return false;
 
   const exactDescription = descriptionsA.some((left) => descriptionsB.includes(left));
-  const sameCode = Boolean(a.code && b.code && a.code.trim().toUpperCase() === b.code.trim().toUpperCase());
+  const codesA = [a.code, ...(a.ocrCodeVariants ?? [])].map((code) => code.trim().toUpperCase()).filter(Boolean);
+  const codesB = [b.code, ...(b.ocrCodeVariants ?? [])].map((code) => code.trim().toUpperCase()).filter(Boolean);
+  const sameCode = codesA.some((code) => codesB.includes(code));
   const sameFiscalColumns = Boolean(
     a.ncm && b.ncm && a.ncm === b.ncm &&
     a.cst && b.cst && a.cst === b.cst
@@ -2591,6 +2595,12 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
       continue;
     }
     if (item.code.length > twin.code.length) twin.code = item.code;
+    const codeVariants = [...new Set([
+      twin.code,
+      ...(twin.ocrCodeVariants ?? []),
+      item.code,
+      ...(item.ocrCodeVariants ?? []),
+    ].map((code) => code.trim()).filter(Boolean))];
     if (!twin.unit && item.unit) twin.unit = item.unit;
     if (!(twin.quantity > 0) && item.quantity > 0) {
       twin.quantity = item.quantity;
@@ -2615,6 +2625,8 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
       // Não escolhe uma grafia OCR arbitrária como se fosse o nome correto.
       // Mantém todas as alternativas para deduplicar fontes adicionais e exige
       // correção humana no campo de descrição da conferência.
+      twin.code = "";
+      twin.ocrCodeVariants = codeVariants;
       twin.description = "";
       twin.ocrDescriptionVariants = uniqueDescriptionVariants;
     } else if (item.description.length > twin.description.length) {
