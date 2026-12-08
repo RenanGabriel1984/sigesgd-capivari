@@ -22,6 +22,8 @@ export const NFE_ITEM_TOTAL_TOLERANCE = 0.05;
 
 /** Valores como vieram do documento/OCR (para destacar alterações). */
 export interface NfeItemOriginalValues {
+  code?: string;
+  description?: string;
   quantity: number;
   unit: string;
   unitValue?: number;
@@ -30,6 +32,8 @@ export interface NfeItemOriginalValues {
 
 export function originalValuesOf(item: NfeItem): NfeItemOriginalValues {
   return {
+    code: item.code,
+    description: item.description,
     quantity: item.quantity,
     unit: item.unit ?? "",
     unitValue: item.unitValue,
@@ -85,6 +89,8 @@ export function parseMoneyInput(raw: string): number | null {
 }
 
 export interface NfeItemRevision {
+  codeChanged: boolean;
+  descriptionChanged: boolean;
   quantityChanged: boolean;
   unitChanged: boolean;
   unitValueChanged: boolean;
@@ -105,6 +111,8 @@ export function nfeItemRevision(
 ): NfeItemRevision {
   if (!original) {
     return {
+      codeChanged: false,
+      descriptionChanged: false,
       quantityChanged: false,
       unitChanged: false,
       unitValueChanged: false,
@@ -112,16 +120,27 @@ export function nfeItemRevision(
       anyChanged: false,
     };
   }
+  const codeChanged = original.code !== undefined && item.code !== original.code;
+  const descriptionChanged =
+    original.description !== undefined && item.description !== original.description;
   const quantityChanged = !sameNumber(item.quantity, original.quantity);
   const unitChanged = (item.unit ?? "") !== (original.unit ?? "");
   const unitValueChanged = !sameNumber(item.unitValue, original.unitValue);
   const totalValueChanged = !sameNumber(item.totalValue, original.totalValue);
   return {
+    codeChanged,
+    descriptionChanged,
     quantityChanged,
     unitChanged,
     unitValueChanged,
     totalValueChanged,
-    anyChanged: quantityChanged || unitChanged || unitValueChanged || totalValueChanged,
+    anyChanged:
+      codeChanged ||
+      descriptionChanged ||
+      quantityChanged ||
+      unitChanged ||
+      unitValueChanged ||
+      totalValueChanged,
   };
 }
 
@@ -249,6 +268,45 @@ export function validateNfeReviewItems(
   }
 
   return { ok: true, index: -1, message: "" };
+}
+
+export interface NfeProductsTotalValidation {
+  ok: boolean;
+  checked: boolean;
+  itemsTotal: number;
+  expectedTotal?: number;
+  difference?: number;
+  message?: string;
+}
+
+/**
+ * Confere a soma dos itens com vProd / “Valor total dos produtos”.
+ * Não compara com vNF/total da NF: este pode incluir frete, seguro, IPI,
+ * descontos e outras parcelas legítimas. Sem subtotal explícito, não bloqueia.
+ */
+export function validateNfeReviewProductsTotal(
+  rows: ReadonlyArray<{ item: NfeItem }>,
+  productsTotal?: number,
+): NfeProductsTotalValidation {
+  const itemsTotal = roundMoney(
+    rows.reduce((sum, row) => sum + (Number(row.item.totalValue) || 0), 0),
+  );
+  if (productsTotal == null || !Number.isFinite(productsTotal)) {
+    return { ok: true, checked: false, itemsTotal };
+  }
+  const expectedTotal = roundMoney(productsTotal);
+  const difference = roundMoney(expectedTotal - itemsTotal);
+  const ok = Math.abs(difference) <= MONEY_TOLERANCE;
+  return {
+    ok,
+    checked: true,
+    itemsTotal,
+    expectedTotal,
+    difference,
+    message: ok
+      ? undefined
+      : `A soma dos itens (R$ ${itemsTotal.toFixed(2)}) não confere com o subtotal de produtos do documento (R$ ${expectedTotal.toFixed(2)}). Corrija ou remova a linha indevida antes de avançar.`,
+  };
 }
 
 export interface NfeReviewTotals {
