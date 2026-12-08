@@ -295,7 +295,7 @@ describe("R32/D3 — divergências explícitas", () => {
 
   it("não compara a soma dos itens com o total geral quando o subtotal não foi identificado", () => {
     renderTable([row()], { documentTotal: 1500 });
-    expect(screen.getByText(/Valor total da NF-e: R\\$ 1\\.500,00/)).toBeTruthy();
+    expect(screen.getByText("Valor total da NF-e: R$ 1.500,00")).toBeTruthy();
     expect(screen.queryByText(/difere do subtotal dos produtos/)).toBeNull();
   });
 
