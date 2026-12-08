@@ -168,11 +168,15 @@ export interface DanfeFieldValidation {
 /** Tolerância entre quantidade × valor unitário e o total do item. */
 const ITEM_TOTAL_TOLERANCE = 0.05;
 
-function itemIsCoherent(item: DanfeItem): boolean {
-  if (!(item.quantity > 0)) return false;
-  if (!(item.unitValue >= 0) || !(item.totalValue > 0)) return false;
-  if (!/[A-Za-zÀ-ÿ]/.test(item.description) || item.description.trim().length < 5) return false;
-  if (!/^\d{3,7}$/.test(item.code)) return false;
+/**
+ * Valida exclusivamente a coerência matemática da linha.
+ * Código/descrição e associação ao produto são verificações independentes:
+ * uma descrição ambígua pode exigir revisão manual sem tornar falsa a conta.
+ */
+function itemAmountsAreCoherent(item: DanfeItem): boolean {
+  if (!Number.isFinite(item.quantity) || !(item.quantity > 0)) return false;
+  if (!Number.isFinite(item.unitValue) || !(item.unitValue > 0)) return false;
+  if (!Number.isFinite(item.totalValue) || !(item.totalValue > 0)) return false;
   const expected = item.quantity * item.unitValue;
   const tolerance = Math.max(ITEM_TOTAL_TOLERANCE, expected * 0.01);
   return Math.abs(expected - item.totalValue) <= tolerance;
@@ -232,7 +236,9 @@ export function validateDanfeFields(parsed: DanfeParseResult): DanfeFieldValidat
     const [year, month] = parsed.emissionDate.split("-").map(Number);
     return year === keyParts.year && month === keyParts.month;
   })();
-  const coherentItems = parsed.items.filter(itemIsCoherent);
+  const coherentItems = parsed.items.filter(itemAmountsAreCoherent);
+  const allItemsAmountsCoherent =
+    parsed.items.length > 0 && coherentItems.length === parsed.items.length;
 
   return [
     build(
@@ -300,9 +306,9 @@ export function validateDanfeFields(parsed: DanfeParseResult): DanfeFieldValidat
     build(
       "items",
       "Itens da NF-e",
-      coherentItems.length > 0,
+      allItemsAmountsCoherent,
       parsed.items.length
-        ? "Item lido sem coerência entre quantidade, valor unitário e total."
+        ? `${parsed.items.length - coherentItems.length} item(ns) com quantidade, valor unitário e total ausentes ou matematicamente divergentes.`
         : "Nenhum item identificado com segurança.",
     ),
   ];
