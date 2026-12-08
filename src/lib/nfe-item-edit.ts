@@ -32,8 +32,8 @@ export interface NfeItemOriginalValues {
 
 export function originalValuesOf(item: NfeItem): NfeItemOriginalValues {
   return {
-    code: item.code,
-    description: item.description,
+    code: item.originalCode ?? item.code,
+    description: item.originalDescription ?? item.description,
     quantity: item.quantity,
     unit: item.unit ?? "",
     unitValue: item.unitValue,
@@ -230,6 +230,14 @@ export function validateNfeReviewItems(
   for (let index = 0; index < rows.length; index++) {
     const item = rows[index].item;
     const label = `Item ${item.lineNumber ?? index + 1} (cód. ${item.code || "—"})`;
+
+    if (!item.description?.trim()) {
+      return {
+        ok: false,
+        index,
+        message: `${label}: corrija ou informe a descrição do produto conforme a DANFE antes de continuar.`,
+      };
+    }
 
     const quantity = Number(item.quantity);
     if (!Number.isFinite(quantity) || quantity <= 0) {
