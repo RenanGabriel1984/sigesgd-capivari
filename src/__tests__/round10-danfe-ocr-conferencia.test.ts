@@ -34,6 +34,7 @@ const read = (rel: string) => readFileSync(resolve(__dirname, "..", "..", rel), 
 const ENTRIES = read("src/pages/Entries.tsx");
 const DIALOG = read("src/components/DanfeImportDialog.tsx");
 const REVIEW = read("src/components/NfeReviewTable.tsx");
+const SUPPLIER_SELECT = read("src/components/SupplierSelect.tsx");
 
 const ACCESS_KEY = "42260922816315000144550010000029671515440064";
 
@@ -221,11 +222,11 @@ describe("H/I/J — layout sem overflow", () => {
   });
 
   it("I — SupplierSelectValue não ultrapassa o SelectTrigger (truncate + min-w-0)", () => {
-    expect(ENTRIES).toContain("<SupplierSelectValue");
-    expect(ENTRIES).toContain("min-w-0 truncate");
-    expect(ENTRIES).toContain("CNPJ {formatCnpj(supplier.cnpj)}");
+    expect(SUPPLIER_SELECT).toContain("<SupplierSelectValue");
+    expect(SUPPLIER_SELECT).toContain("min-w-0 truncate");
+    expect(SUPPLIER_SELECT).toContain("CNPJ {formatCnpj(supplier.cnpj)}");
     // gatilho do select também é contido:
-    expect(ENTRIES).toContain('className="mt-1 h-10 w-full min-w-0 max-w-full"');
+    expect(SUPPLIER_SELECT).toContain('className="mt-1 h-10 w-full min-w-0 max-w-full"');
     // fornecedor em duas linhas, nunca invadindo Nº NF/Série/Data:
     expect(ENTRIES).toContain("Fornecedor identificado: {nfeSupplier.legalName}");
     expect(ENTRIES).toContain("CNPJ {formatCnpj(nfeSupplier.cnpj)}");
@@ -301,8 +302,8 @@ describe("R11 — sem produto duplicado vindo do OCR por regiões", () => {
 });
 
 it("§10 — dropdown do fornecedor exibe razão social + CNPJ organizados", () => {
-    expect(ENTRIES).toContain("textValue={s.legalName}");
-    expect(ENTRIES).toContain("CNPJ: ${formatCnpj(s.cnpj)}");
+    expect(SUPPLIER_SELECT).toContain("textValue={s.legalName}");
+    expect(SUPPLIER_SELECT).toContain("CNPJ: ${formatCnpj(s.cnpj)}");
     expect(ENTRIES).not.toContain("${s.legalName} — ${formatCnpj(s.cnpj)}");
   });
 

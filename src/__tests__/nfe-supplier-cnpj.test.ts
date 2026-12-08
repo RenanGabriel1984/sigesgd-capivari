@@ -225,6 +225,7 @@ describe("formatCnpj / digitsOnly", () => {
 
 describe("Entries.tsx — conferência da NF-e", () => {
   const ENTRIES = readFileSync(resolve(__dirname, "..", "..", "src", "pages", "Entries.tsx"), "utf8");
+  const SUPPLIER_SELECT = readFileSync(resolve(__dirname, "..", "..", "src", "components", "SupplierSelect.tsx"), "utf8");
 
   it("mostra 'Fornecedor identificado' com nome + CNPJ quando o matching encontra", () => {
     expect(ENTRIES).toContain("Fornecedor identificado:");
@@ -258,11 +259,11 @@ describe("Entries.tsx — conferência da NF-e", () => {
 
   it("dropdown 'Selecionar fornecedor' exibe o CNPJ para desambiguar cadastros", () => {
     // Item do dropdown em duas linhas: razão social + CNPJ formatado.
-    expect(ENTRIES).toContain("CNPJ: ${formatCnpj(s.cnpj)}");
-    expect(ENTRIES).toContain("textValue={s.legalName}");
+    expect(SUPPLIER_SELECT).toContain("CNPJ: ${formatCnpj(s.cnpj)}");
+    expect(SUPPLIER_SELECT).toContain("textValue={s.legalName}");
     // O valor selecionado também mostra razão social (com truncate) + CNPJ,
     // contido no próprio componente (não invade o campo Nº da NF).
-    expect(ENTRIES).toContain("<SupplierSelectValue");
-    expect(ENTRIES).toContain("min-w-0 truncate");
+    expect(SUPPLIER_SELECT).toContain("<SupplierSelectValue");
+    expect(SUPPLIER_SELECT).toContain("min-w-0 truncate");
   });
 });

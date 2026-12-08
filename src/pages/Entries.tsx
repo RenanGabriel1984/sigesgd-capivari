@@ -54,6 +54,7 @@ import {
 import { NfeEntrySummary } from "@/components/NfeEntrySummary";
 import { QuickProductForm } from "@/components/QuickProductForm";
 import { SupplierForm } from "@/components/SupplierForm";
+import { SupplierSelect } from "@/components/SupplierSelect";
 import { NfeDestinationDialog } from "@/components/NfeDestinationDialog";
 import { EntryPatrimonyDialog } from "@/components/EntryPatrimonyDialog";
 
@@ -129,12 +130,6 @@ const EMPTY_NFE: NfeData = {
   items: [],
 };
 
-type SupplierOption = {
-  _id: string;
-  legalName: string;
-  cnpj?: string | null;
-};
-
 type ManualEntryItem = {
   productId: string;
   quantity: number;
@@ -201,62 +196,6 @@ async function uploadFile(
   return payload.storageId;
 }
 
-/** Valor selecionado: razão social com truncate + CNPJ no próprio componente. */
-function SupplierSelectValue({ supplier }: { supplier: SupplierOption }) {
-  return (
-    <span className="block min-w-0 leading-tight">
-      {/* Razão social e CNPJ em LINHAS DE BLOCO distintas — não compartilham
-          um flex-col, para que o texto copiado nunca os una (R31.8 §2). */}
-      <span className="block min-w-0 truncate">{supplier.legalName}</span>
-      {supplier.cnpj ? (
-        <span className="block text-xs text-muted-foreground">
-          CNPJ {formatCnpj(supplier.cnpj)}
-        </span>
-      ) : (
-        <span className="block text-xs text-muted-foreground">
-          CNPJ pendente de conferência
-        </span>
-      )}
-    </span>
-  );
-}
-
-function SupplierSelect({
-  value,
-  onChange,
-  suppliers,
-}: {
-  value: string | null;
-  onChange: (supplierId: string | null) => void;
-  suppliers: SupplierOption[];
-}) {
-  const selected = suppliers.find((supplier) => supplier._id === value) ?? null;
-  return (
-    <Select
-      value={value ?? "none"}
-      onValueChange={(next) => onChange(next === "none" ? null : next)}
-    >
-      <SelectTrigger className="mt-1 h-10 w-full min-w-0 max-w-full">
-        <SelectValue placeholder="Selecionar fornecedor">
-          {selected ? <SupplierSelectValue supplier={selected} /> : null}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="none">Selecionar fornecedor</SelectItem>
-        {suppliers.map((s) => (
-          <SelectItem key={s._id} value={s._id} textValue={s.legalName}>
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate">{s.legalName}</span>
-              <span className="text-xs text-muted-foreground">
-                {`CNPJ: ${formatCnpj(s.cnpj)}`}
-              </span>
-            </span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
 
 function FieldRow({
   label,
