@@ -613,6 +613,11 @@ export function NfeReviewTable({
               Valor total da NF-e: {formatMoney(documentTotal)}
             </p>
           )}
+          {productsTotal == null && documentTotal != null && (
+            <p className="mt-1 text-amber-700">
+              O subtotal dos produtos não foi identificado. O total geral da NF-e não substitui esse valor; confira manualmente as linhas.
+            </p>
+          )}
           {totals.diverges && (
             <p className="mt-1 text-amber-700">
               A soma dos itens difere do subtotal dos produtos em{" "}
