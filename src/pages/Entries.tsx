@@ -973,7 +973,7 @@ function EntriesPage() {
         ? supplierList.find((supplier) => supplier._id === cSupplierId)
         : null;
     const originDescription =
-      manualOriginDescription.trim() || selectedSupplier?.legalName || "";
+      selectedSupplier?.legalName || manualOriginDescription.trim();
     if (!originDescription) {
       toast.error("Informe o fornecedor, doador ou outra origem da entrada.");
       return;
@@ -1005,9 +1005,12 @@ function EntriesPage() {
             manualOriginType === "purchase" ? invoiceDate || undefined : undefined,
           series: manualOriginType === "purchase" ? series || undefined : undefined,
           documentStorageId: manualDocumentStorageId || undefined,
-          purchaseAuthorizationNumber: cAfNumber || undefined,
-          processNumber: cProcessNumber || undefined,
-          empenhoNumber: cEmpenhoNumber || undefined,
+          purchaseAuthorizationNumber:
+            manualOriginType === "purchase" ? cAfNumber || undefined : undefined,
+          processNumber:
+            manualOriginType === "purchase" ? cProcessNumber || undefined : undefined,
+          empenhoNumber:
+            manualOriginType === "purchase" ? cEmpenhoNumber || undefined : undefined,
           observation:
             [
               `Origem declarada: ${originDescription}`,
@@ -1287,7 +1290,7 @@ function EntriesPage() {
               </Select>
             </FieldRow>
             <p className="text-xs text-muted-foreground">
-              Devoluções vinculadas a saídas devem ser registradas em Devoluções.
+              Devoluções e transferências devem ser registradas nos respectivos fluxos.
               Inventário inicial e ajustes de saldo devem usar os fluxos próprios de inventário e ajuste.
             </p>
 
@@ -1469,7 +1472,6 @@ function EntriesPage() {
                 toast.info("Cadastre o produto em Produtos e retome esta entrada.")
               }
             />
-          </div>
           </div>
 
           <DialogFooter className="gap-2">
