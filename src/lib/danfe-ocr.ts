@@ -310,7 +310,7 @@ export function validateDanfeFields(parsed: DanfeParseResult): DanfeFieldValidat
 
 export interface DanfeItemsReconciliation {
   itemsTotal: number;
-  documentTotal?: number;
+  productsTotal?: number;
   difference?: number;
   /** true SOMENTE quando há total no documento e a soma dos itens fecha. */
   ok: boolean;
@@ -335,11 +335,11 @@ export function reconcileDanfeItems(parsed: DanfeParseResult): DanfeItemsReconci
   if (comparisonTotal == null || !isFinite(comparisonTotal)) {
     return { itemsTotal, ok: false };
   }
-  const documentTotal = roundCents(comparisonTotal);
-  const difference = roundCents(documentTotal - itemsTotal);
+  const productsTotal = roundCents(comparisonTotal);
+  const difference = roundCents(productsTotal - itemsTotal);
   return {
     itemsTotal,
-    documentTotal,
+    productsTotal,
     difference,
     ok: parsed.items.length > 0 && Math.abs(difference) <= ITEM_TOTAL_TOLERANCE,
   };
