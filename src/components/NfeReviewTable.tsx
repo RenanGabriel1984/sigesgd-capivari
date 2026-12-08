@@ -15,6 +15,7 @@
  */
 import { useState } from "react";
 import type { ChangeEvent } from "react";
+import { Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -78,8 +79,12 @@ export interface NfeReviewTableProps {
   onNewProduct?: (index: number) => void;
   /** Origem dos dados lidos (XML ou DANFE/OCR) — apenas informativo. */
   sourceLabel?: string;
-  /** Total da nota (valor do documento), para comparar com a soma dos itens. */
+  /** Total dos produtos (vProd), referência correta para conciliar as linhas. */
+  productsTotal?: number;
+  /** Total geral da NF (vNF), pode incluir frete, IPI, descontos e outras parcelas. */
   documentTotal?: number;
+  /** Remove uma linha indevida da conferência, sem alterar o documento original. */
+  onRemove?: (index: number) => void;
 }
 
 const STATUS_LABEL: Record<ProductMatchStatus, { label: string; className: string }> = {
@@ -117,14 +122,17 @@ export function NfeReviewTable({
   onUpdate,
   onNewProduct,
   sourceLabel,
+  productsTotal,
   documentTotal,
+  onRemove,
 }: NfeReviewTableProps) {
   const { pendingCount, allAssociated } = nfeItemsAssociationState(items);
   const hasInvalidQuantity = items.some((row) => !(Number(row.item.quantity) > 0));
   // Texto em edição por campo — preserva "1," e valores parciais enquanto o
   // usuário digita sem sobrescrever o estado da linha a cada tecla.
   const [editing, setEditing] = useState<Record<string, string>>({});
-  const totals = nfeReviewTotals(items, documentTotal);
+  const comparedTotal = productsTotal ?? documentTotal;
+  const totals = nfeReviewTotals(items, comparedTotal);
 
   const fieldKey = (index: number, field: string) => `${index}:${field}`;
 
@@ -236,6 +244,22 @@ export function NfeReviewTable({
                       </span>
                     </>
                   )}
+                  {onRemove && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="ml-auto h-7"
+                      aria-label={`Remover item ${review.item.lineNumber ?? index + 1}`}
+                      onClick={() => {
+                        setEditing({});
+                        onRemove(index);
+                      }}
+                    >
+                      <Trash2 className="mr-1 h-3 w-3" />
+                      Remover item
+                    </Button>
+                  )}
                 </div>
 
                 {/* Motivo objetivo da pendência — logo abaixo do status.
@@ -248,10 +272,51 @@ export function NfeReviewTable({
                   </div>
                 )}
 
-                {/* Descrição: quebra de linha, nunca invade a coluna vizinha */}
-                <p className="text-sm font-medium min-w-0 max-w-full break-words">
-                  {review.item.description || "Sem descrição identificada"}
-                </p>
+                {/* Código do fornecedor e descrição podem ser corrigidos quando o OCR
+                    confunde caracteres. A versão original permanece visível. */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="min-w-0">
+                    <span className="block text-[10px] uppercase text-muted-foreground">
+                      Código do fornecedor
+                    </span>
+                    <Input
+                      type="text"
+                      maxLength={40}
+                      aria-label={`Código do fornecedor do item ${review.item.lineNumber ?? index + 1}`}
+                      className={changedClass(revision.codeChanged)}
+                      value={review.item.code ?? ""}
+                      onChange={(event) =>
+                        onUpdate(index, { item: { ...review.item, code: event.target.value } })
+                      }
+                    />
+                    {original && revision.codeChanged && (
+                      <p className="mt-1 text-[10px] text-amber-700 break-words">
+                        reconhecido: {original.code || "—"}
+                      </p>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-[10px] uppercase text-muted-foreground">
+                      Descrição do item
+                    </span>
+                    <Input
+                      type="text"
+                      maxLength={240}
+                      aria-label={`Descrição do item ${review.item.lineNumber ?? index + 1}`}
+                      className={changedClass(revision.descriptionChanged)}
+                      placeholder="Corrija a descrição conforme a DANFE"
+                      value={review.item.description ?? ""}
+                      onChange={(event) =>
+                        onUpdate(index, { item: { ...review.item, description: event.target.value } })
+                      }
+                    />
+                    {original && revision.descriptionChanged && (
+                      <p className="mt-1 text-[10px] text-amber-700 break-words">
+                        reconhecido: {original.description || "—"}
+                      </p>
+                    )}
+                  </div>
+                </div>
 
                 {/* Item recuperado de OCR corrompido continua PENDENTE: o
                     operador vê o motivo e o texto exato que o documento
@@ -538,13 +603,19 @@ export function NfeReviewTable({
         <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs">
           <p className="font-medium">
             Soma dos itens: {formatMoney(totals.itemsTotal)}
-            {totals.documentTotal != null ? ` · Total da nota: ${formatMoney(totals.documentTotal)}` : ""}
+            {comparedTotal != null
+              ? ` · ${productsTotal != null ? "Total dos produtos" : "Total da nota"}: ${formatMoney(comparedTotal)}`
+              : ""}
           </p>
+          {productsTotal != null && documentTotal != null && (
+            <p className="mt-1 text-muted-foreground">
+              Valor total da NF-e: {formatMoney(documentTotal)}
+            </p>
+          )}
           {totals.diverges && (
             <p className="mt-1 text-amber-700">
-              A soma dos itens difere do total do documento em{" "}
-              {formatMoney(Math.abs(totals.difference ?? 0))}. O total da nota será o valor do
-              documento — confira os itens antes de confirmar.
+              A soma dos itens difere do {productsTotal != null ? "subtotal dos produtos" : "total do documento"} em{" "}
+              {formatMoney(Math.abs(totals.difference ?? 0))}. Corrija os itens antes de avançar.
             </p>
           )}
         </div>
