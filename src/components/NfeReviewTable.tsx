@@ -131,8 +131,9 @@ export function NfeReviewTable({
   // Texto em edição por campo — preserva "1," e valores parciais enquanto o
   // usuário digita sem sobrescrever o estado da linha a cada tecla.
   const [editing, setEditing] = useState<Record<string, string>>({});
-  const comparedTotal = productsTotal ?? documentTotal;
-  const totals = nfeReviewTotals(items, comparedTotal);
+  // Só compara as linhas com o subtotal explícito dos produtos (vProd).
+  // O total geral da NF pode incluir frete, IPI, seguro e outras parcelas.
+  const totals = nfeReviewTotals(items, productsTotal);
 
   const fieldKey = (index: number, field: string) => `${index}:${field}`;
 
@@ -603,18 +604,18 @@ export function NfeReviewTable({
         <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs">
           <p className="font-medium">
             Soma dos itens: {formatMoney(totals.itemsTotal)}
-            {comparedTotal != null
-              ? ` · ${productsTotal != null ? "Total dos produtos" : "Total da nota"}: ${formatMoney(comparedTotal)}`
+            {productsTotal != null
+              ? ` · Total dos produtos: ${formatMoney(productsTotal)}`
               : ""}
           </p>
-          {productsTotal != null && documentTotal != null && (
+          {documentTotal != null && (
             <p className="mt-1 text-muted-foreground">
               Valor total da NF-e: {formatMoney(documentTotal)}
             </p>
           )}
           {totals.diverges && (
             <p className="mt-1 text-amber-700">
-              A soma dos itens difere do {productsTotal != null ? "subtotal dos produtos" : "total do documento"} em{" "}
+              A soma dos itens difere do subtotal dos produtos em{" "}
               {formatMoney(Math.abs(totals.difference ?? 0))}. Corrija os itens antes de avançar.
             </p>
           )}
