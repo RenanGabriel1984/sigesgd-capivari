@@ -264,6 +264,14 @@ describe("R32/D3 — divergências explícitas", () => {
     expect(result.message).toMatch(/não confere/);
   });
 
+  it("descrição em branco depois de divergência OCR bloqueia o avanço", () => {
+    const result = validateNfeReviewItems([
+      { item: { ...row().item, description: "" } },
+    ]);
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/descrição do produto/i);
+  });
+
   it("quantidade zerada/negativa é bloqueada e sinalizada", () => {
     renderTable([
       row({
