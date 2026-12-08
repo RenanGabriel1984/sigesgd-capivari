@@ -193,6 +193,22 @@ describe("R32/D3 — correção dos campos textuais e remoção de linha", () =>
     expect(onUpdate).toHaveBeenCalledTimes(2);
   });
 
+  it("não marca como alterada uma linha que já chegou com campos OCR ambíguos em branco", () => {
+    const ambiguous = row({
+      item: { ...row().item, code: "", description: "" },
+      originalValues: {
+        code: "",
+        description: "",
+        quantity: 25,
+        unit: "PC",
+        unitValue: 52.94,
+        totalValue: 1323.5,
+      },
+    });
+    renderTable([ambiguous]);
+    expect(screen.queryByText("alterado na conferência")).toBeNull();
+  });
+
   it("permite remover uma linha identificada como indevida", () => {
     const onRemove = vi.fn();
     renderTable([row()], { onRemove });
