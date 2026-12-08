@@ -20,6 +20,7 @@ import {
 } from "@/components/NfeReviewTable";
 import {
   nfeItemTotalMismatch,
+  validateNfeReviewProductsTotal,
   parseDecimalInput,
   parseMoneyInput,
   parseQuantityInput,
@@ -70,6 +71,8 @@ function row(overrides: Partial<NfeReviewRow> = {}): NfeReviewRow {
       totalValue: 1323.5,
     },
     originalValues: {
+      code: "231071",
+      description: "KIT TECLADO E MOUSE USB SLIM CHOCO",
       quantity: 25,
       unit: "PC",
       unitValue: 52.94,
@@ -85,7 +88,11 @@ function row(overrides: Partial<NfeReviewRow> = {}): NfeReviewRow {
 
 function renderTable(
   rows: NfeReviewRow[],
-  extra: { documentTotal?: number } = {},
+  extra: {
+    documentTotal?: number;
+    productsTotal?: number;
+    onRemove?: (index: number) => void;
+  } = {},
 ) {
   const onUpdate = vi.fn<(index: number, patch: any) => void>();
   const lastPatch = () =>
@@ -96,6 +103,8 @@ function renderTable(
       products={[PRODUCT]}
       onUpdate={onUpdate}
       documentTotal={extra.documentTotal}
+      productsTotal={extra.productsTotal}
+      onRemove={extra.onRemove}
     />,
   );
   return { ...utils, onUpdate, lastPatch };
@@ -106,6 +115,8 @@ describe("R32/D3 — campos editáveis mesmo com valores válidos do OCR", () =>
     renderTable([row()]);
 
     for (const label of [
+      /Código do fornecedor do item 1/,
+      /Descrição do item 1/,
       /Quantidade do item 1/,
       /Unidade do item 1/,
       /Valor unitário do item 1/,
@@ -163,6 +174,31 @@ describe("R32/D3 — campos editáveis mesmo com valores válidos do OCR", () =>
 
     const patch = lastPatch();
     expect(patch.item.unit).toBe("CX");
+  });
+});
+
+describe("R32/D3 — correção dos campos textuais e remoção de linha", () => {
+  it("permite corrigir código e descrição sem perder os valores reconhecidos", () => {
+    const { onUpdate, lastPatch } = renderTable([row()]);
+
+    fireEvent.change(screen.getByLabelText(/Código do fornecedor do item 1/), {
+      target: { value: "2769" },
+    });
+    expect(lastPatch().item.code).toBe("2769");
+
+    fireEvent.change(screen.getByLabelText(/Descrição do item 1/), {
+      target: { value: "Café Tradicional Vácuo 500gr Odebrechit" },
+    });
+    expect(lastPatch().item.description).toBe("Café Tradicional Vácuo 500gr Odebrechit");
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it("permite remover uma linha identificada como indevida", () => {
+    const onRemove = vi.fn();
+    renderTable([row()], { onRemove });
+
+    fireEvent.click(screen.getByRole("button", { name: /Remover item 1/ }));
+    expect(onRemove).toHaveBeenCalledWith(0);
   });
 });
 
@@ -263,6 +299,36 @@ describe("R32/D3 — divergências explícitas", () => {
     expect(
       nfeItemTotalMismatch({ ...row().item, totalValue: 1323.51 }),
     ).toBeNull();
+  });
+});
+
+describe("R32/D3 — conferência com o subtotal dos produtos", () => {
+  it("bloqueia uma soma divergente do subtotal explícito dos produtos", () => {
+    const result = validateNfeReviewProductsTotal([row()], 1613);
+    expect(result.checked).toBe(true);
+    expect(result.ok).toBe(false);
+    expect(result.itemsTotal).toBe(1323.5);
+    expect(result.expectedTotal).toBe(1613);
+    expect(result.message).toMatch(/subtotal de produtos/i);
+  });
+
+  it("aceita soma igual ao subtotal com tolerância de arredondamento", () => {
+    expect(validateNfeReviewProductsTotal([row()], 1323.54).ok).toBe(true);
+  });
+
+  it("não compara contra o total da NF quando o subtotal dos produtos não foi identificado", () => {
+    expect(validateNfeReviewProductsTotal([row()], undefined)).toMatchObject({
+      ok: true,
+      checked: false,
+      itemsTotal: 1323.5,
+    });
+  });
+
+  it("a tabela identifica que a comparação é com o subtotal dos produtos", () => {
+    renderTable([row()], { productsTotal: 1500, documentTotal: 1600 });
+    expect(screen.getByText(/Total dos produtos: R\$ 1\.500,00/)).toBeTruthy();
+    expect(screen.getByText(/Valor total da NF-e: R\$ 1\.600,00/)).toBeTruthy();
+    expect(screen.getByText(/subtotal dos produtos/)).toBeTruthy();
   });
 });
 
