@@ -38,9 +38,6 @@ export interface NfeItem {
   rawLine?: string;
   /** true quando a leitura/reconstrução do OCR não confirmou todos os campos. */
   needsReview?: boolean;
-  /** Valores textuais originais do OCR usados para destacar correções manuais. */
-  originalCode?: string;
-  originalDescription?: string;
   /** Motivos objetivos da pendência, exibidos na conferência. */
   reviewNotes?: string[];
 }
