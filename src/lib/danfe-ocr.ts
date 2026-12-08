@@ -175,7 +175,7 @@ const ITEM_TOTAL_TOLERANCE = 0.05;
  */
 function itemAmountsAreCoherent(item: DanfeItem): boolean {
   if (!Number.isFinite(item.quantity) || !(item.quantity > 0)) return false;
-  if (!Number.isFinite(item.unitValue) || !(item.unitValue > 0)) return false;
+  if (!Number.isFinite(item.unitValue) || !(item.unitValue >= 0)) return false;
   if (!Number.isFinite(item.totalValue) || !(item.totalValue > 0)) return false;
   const expected = item.quantity * item.unitValue;
   // A tolerância é monetária e fixa (R$ 0,05), igual à conferência
