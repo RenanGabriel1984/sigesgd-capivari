@@ -378,8 +378,6 @@ describe("R34 — DANFE Cássia: descrições divergentes entre fontes e subtota
     expect(parsed.items.map((item) => item.index)).toEqual([1, 2]);
   });
 
-
-
   it("reprova a validação dos itens quando qualquer linha tem divergência matemática", () => {
     const parsed = {
       ok: true,
@@ -396,7 +394,7 @@ describe("R34 — DANFE Cássia: descrições divergentes entre fontes e subtota
     };
     const itemValidation = validateDanfeFields(parsed).find((field) => field.campo === "items");
     expect(itemValidation?.ok).toBe(false);
-    expect(itemValidation?.note).toMatch(/1 item\(ns\).*matematicamente divergentes/i);
+    expect(itemValidation?.note).toMatch(/1 item\(ns\).*sem coerência matemática/i);
   });
 
   it("extrai total dos produtos separadamente do total geral da NF e concilia com as linhas", () => {
