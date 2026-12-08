@@ -101,6 +101,8 @@ export interface DanfeItem {
    * caracteres corrompidos — sem reconstruir nada por conta própria.
    */
   rawLine?: string;
+  /** Grafias alternativas da descrição lidas entre fontes; uso interno para deduplicar leituras OCR. */
+  ocrDescriptionVariants?: string[];
   /** true quando algum campo do item não foi confirmado pela leitura/aritmética. */
   needsReview?: boolean;
   /** Motivos objetivos da pendência (exibidos na conferência). */
@@ -2541,19 +2543,22 @@ function descriptionSimilarity(left: string, right: string): number {
  * remove duas linhas repetidas dentro da mesma leitura.
  */
 export function itemsLookLikeOcrTwin(a: DanfeItem, b: DanfeItem): boolean {
-  const descriptionA = canonicalDescription(a.description);
-  const descriptionB = canonicalDescription(b.description);
-  if (!descriptionA || !descriptionB) return false;
+  const descriptionsA = [a.description, ...(a.ocrDescriptionVariants ?? [])]
+    .map(canonicalDescription).filter(Boolean);
+  const descriptionsB = [b.description, ...(b.ocrDescriptionVariants ?? [])]
+    .map(canonicalDescription).filter(Boolean);
+  if (descriptionsA.length === 0 || descriptionsB.length === 0) return false;
 
-  const exactDescription = descriptionA === descriptionB;
+  const exactDescription = descriptionsA.some((left) => descriptionsB.includes(left));
   const sameCode = Boolean(a.code && b.code && a.code.trim().toUpperCase() === b.code.trim().toUpperCase());
   const sameFiscalColumns = Boolean(
     a.ncm && b.ncm && a.ncm === b.ncm &&
     a.cst && b.cst && a.cst === b.cst
   );
   const closeOcrDescription =
-    descriptionSimilarity(descriptionA, descriptionB) >= 0.88 &&
-    (sameCode || sameFiscalColumns);
+    descriptionsA.some((left) =>
+      descriptionsB.some((right) => descriptionSimilarity(left, right) >= 0.88)
+    ) && (sameCode || sameFiscalColumns);
   if (!exactDescription && !closeOcrDescription) return false;
 
   if (!(a.totalValue > 0) || !sameMoney(a.totalValue, b.totalValue)) return false;
@@ -2597,18 +2602,28 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
     if (!twin.cst && item.cst) twin.cst = item.cst;
     if (!twin.cst && item.cst) twin.cst = item.cst;
     if (twin.index === undefined && item.index !== undefined) twin.index = item.index;
-    const descriptionConflict =
-      canonicalDescription(twin.description) !== canonicalDescription(item.description);
-    if (!descriptionConflict && item.description.length > twin.description.length) {
+    const descriptionVariants = [
+      twin.description,
+      ...(twin.ocrDescriptionVariants ?? []),
+      item.description,
+      ...(item.ocrDescriptionVariants ?? []),
+    ].map((value) => value.trim()).filter(Boolean);
+    const uniqueDescriptionVariants = [...new Set(descriptionVariants)];
+    const canonicalVariants = new Set(uniqueDescriptionVariants.map(canonicalDescription));
+    const descriptionConflict = canonicalVariants.size > 1;
+    if (descriptionConflict) {
+      // Não escolhe uma grafia OCR arbitrária como se fosse o nome correto.
+      // Mantém todas as alternativas para deduplicar fontes adicionais e exige
+      // correção humana no campo de descrição da conferência.
+      twin.description = "";
+      twin.ocrDescriptionVariants = uniqueDescriptionVariants;
+    } else if (item.description.length > twin.description.length) {
       twin.description = item.description;
     }
     if (item.needsReview) twin.needsReview = true;
     const notes = new Set([...(twin.reviewNotes ?? []), ...(item.reviewNotes ?? [])]);
     const rawLines = [...new Set([twin.rawLine, item.rawLine].filter((line): line is string => Boolean(line)))];
     if (descriptionConflict) {
-      // Não escolhe uma grafia OCR arbitrária como se fosse o nome correto.
-      // A descrição fica vazia para exigir correção humana na conferência.
-      twin.description = "";
       notes.add("Descrição divergente entre leituras OCR — confira e corrija manualmente antes de confirmar.");
     }
     twin.rawLine = rawLines.length
