@@ -420,9 +420,7 @@ export function parseNfeXml(xmlText: string): NfeData {
 
   const emissionRaw = firstString(ide.dhEmi) ?? firstString(ide.dEmi) ?? "";
   const icmsTotals = nfe?.total?.ICMSTot ?? infNFe?.total?.ICMSTot;
-  const productsTotal =
-    parseNum(icmsTotals?.vProd) ??
-    items.reduce((sum, item) => sum + (Number(item.totalValue) || 0), 0);
+  const productsTotal = parseNum(icmsTotals?.vProd);
 
   return {
     accessKey,
