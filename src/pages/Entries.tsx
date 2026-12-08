@@ -486,6 +486,8 @@ function EntriesPage() {
         lineNumber: item.index ?? index + 1,
         code: item.code,
         description: item.description,
+        originalCode: item.ocrCodeVariants?.join(" / ") ?? item.code,
+        originalDescription: item.ocrDescriptionVariants?.join(" / ") ?? item.description,
         ncm: item.ncm,
         cst: item.cst,
         unit: item.unit,
