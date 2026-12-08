@@ -32,8 +32,8 @@ export interface NfeItemOriginalValues {
 
 export function originalValuesOf(item: NfeItem): NfeItemOriginalValues {
   return {
-    code: item.originalCode ?? item.code,
-    description: item.originalDescription ?? item.description,
+    code: item.code,
+    description: item.description,
     quantity: item.quantity,
     unit: item.unit ?? "",
     unitValue: item.unitValue,
