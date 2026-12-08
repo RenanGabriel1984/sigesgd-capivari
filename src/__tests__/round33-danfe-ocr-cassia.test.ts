@@ -144,6 +144,8 @@ describe("R33 — duplicidade entre OCR da página e OCR regional", () => {
 
   it("mantém o total do primeiro item sem somar a leitura duplicada", () => {
     const documento = [
+      "VALOR TOTAL DOS PRODUTOS",
+      "1.972,46",
       "VALOR TOTAL DA NOTA",
       "1.972,46",
       LINHA_REAL_OCR,
@@ -170,6 +172,8 @@ describe("R33 — duplicidade entre OCR da página e OCR regional", () => {
 describe("R33 — conciliação dos quatro itens com o total da nota", () => {
   it("soma exatamente R$ 1.972,46 com os quatro itens reais", () => {
     const documento = [
+      "VALOR TOTAL DOS PRODUTOS",
+      "1.972,46",
       "VALOR TOTAL DA NOTA",
       "1.972,46",
       LINHA_REAL_OCR,
@@ -198,6 +202,8 @@ describe("R33 — conciliação dos quatro itens com o total da nota", () => {
     //   3. Adoçante Adocyl 100ml                       —  R$ 16,26
     //   4. Açúcar Cristal 5Kg - Solimar                —  R$ 283,08
     const documento = [
+      "VALOR TOTAL DOS PRODUTOS",
+      "1.972,46",
       "VALOR TOTAL DA NOTA",
       "1.972,46",
       LINHA_REAL_OCR,
@@ -335,6 +341,36 @@ describe("R34 — DANFE Cássia: descrições divergentes entre fontes e subtota
 
     const parsed = parseComFontes(pagina, [regiao]);
     expect(parsed.items).toHaveLength(2);
+  });
+
+  it("não declara conciliação quando só o total geral da NF foi reconhecido", () => {
+    const parsed = parseDanfeText([
+      "VALOR TOTAL DA NOTA",
+      "1.972,46",
+      LINHA_REAL_OCR,
+      LINHA_CHA_MATE,
+      LINHA_ADOCANTE,
+      LINHA_ACUCAR,
+    ].join("\n"));
+
+    expect(parsed.totalValue).toBeCloseTo(1972.46, 2);
+    expect(parsed.productsTotal).toBeUndefined();
+    expect(reconcileDanfeItems(parsed).ok).toBe(false);
+  });
+
+  it("mantém duas linhas diferentes mesmo quando todos os valores e códigos coincidem", () => {
+    const pagina = [
+      "1 2769 CAFE TRADICIONAL 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
+      "2 2769 CAFE TRADICIONAL 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
+    ].join("\n");
+    const regiao = [
+      "1 2769 CAFE TRADICIONAL 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
+      "2 2769 CAFE TRADICIONAL 500GR 09012100 020 5.102 PCT 50,000000 32,260000 1.613,00",
+    ].join("\n");
+
+    const parsed = parseComFontes(pagina, [regiao]);
+    expect(parsed.items).toHaveLength(2);
+    expect(parsed.items.map((item) => item.index)).toEqual([1, 2]);
   });
 
   it("extrai total dos produtos separadamente do total geral da NF e concilia com as linhas", () => {
