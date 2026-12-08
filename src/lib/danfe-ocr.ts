@@ -329,7 +329,9 @@ export function reconcileDanfeItems(parsed: DanfeParseResult): DanfeItemsReconci
   const itemsTotal = roundCents(
     parsed.items.reduce((total, item) => total + (Number(item.totalValue) || 0), 0),
   );
-  const comparisonTotal = parsed.productsTotal ?? parsed.totalValue;
+  // O total geral (vNF) pode incluir parcelas que não pertencem às linhas.
+  // Sem subtotal explícito dos produtos, a conciliação permanece pendente.
+  const comparisonTotal = parsed.productsTotal;
   if (comparisonTotal == null || !isFinite(comparisonTotal)) {
     return { itemsTotal, ok: false };
   }
@@ -2545,6 +2547,11 @@ function descriptionSimilarity(left: string, right: string): number {
  * remove duas linhas repetidas dentro da mesma leitura.
  */
 export function itemsLookLikeOcrTwin(a: DanfeItem, b: DanfeItem): boolean {
+  // Quando as duas fontes leram o número sequencial da NF, ele precisa
+  // coincidir. Isso evita fundir linhas diferentes com a mesma descrição,
+  // quantidade e valor.
+  if (a.index != null && b.index != null && a.index !== b.index) return false;
+
   const descriptionsA = [a.description, ...(a.ocrDescriptionVariants ?? [])]
     .map(canonicalDescription).filter(Boolean);
   const descriptionsB = [b.description, ...(b.ocrDescriptionVariants ?? [])]
