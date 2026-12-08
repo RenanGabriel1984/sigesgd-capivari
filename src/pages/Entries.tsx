@@ -108,6 +108,7 @@ import {
   nfeWithReviewedItems,
   originalValuesOf,
   validateNfeReviewItems,
+  validateNfeReviewProductsTotal,
 } from "@/lib/nfe-item-edit";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -477,6 +478,7 @@ function EntriesPage() {
       emitterCnpj: result.emitterCnpj,
       emitterName: result.emitterName,
       totalValue: result.totalValue,
+      productsTotal: result.productsTotal,
       afNumber: result.afNumber,
       processNumber: result.processNumber,
       empenhoNumber: result.empenhoNumber,
@@ -582,6 +584,12 @@ function EntriesPage() {
       document
         .getElementById(`nfe-item-${itemValidation.index}`)
         ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    const productsTotalValidation = validateNfeReviewProductsTotal(nfeItems, nfe.productsTotal);
+    if (!productsTotalValidation.ok) {
+      toast.error(productsTotalValidation.message ?? "A soma dos itens não confere com o subtotal dos produtos.");
+      document.getElementById("nfe-review-items")?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
     setNfeStep("summary");
@@ -751,6 +759,11 @@ function EntriesPage() {
     const itemValidation = validateNfeReviewItems(nfeItems);
     if (!itemValidation.ok) {
       toast.error(itemValidation.message);
+      return;
+    }
+    const productsTotalValidation = validateNfeReviewProductsTotal(nfeItems, nfe.productsTotal);
+    if (!productsTotalValidation.ok) {
+      toast.error(productsTotalValidation.message ?? "A soma dos itens não confere com o subtotal dos produtos.");
       return;
     }
 
@@ -1703,6 +1716,10 @@ function EntriesPage() {
                   defaultAreaName={(areas ?? []).find((area) => area._id === nfeDestination.areaId)?.name}
                   disableAreaSelection={Boolean(nfeDraft)}
                   documentTotal={nfe.totalValue}
+                  productsTotal={nfe.productsTotal}
+                  onRemove={(index) =>
+                    setNfeItems((current) => current.filter((_, position) => position !== index))
+                  }
                   onUpdate={(index, patch) =>
                     setNfeItems((current) =>
                       current.map((row, position) =>
