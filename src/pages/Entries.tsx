@@ -1336,35 +1336,35 @@ function EntriesPage() {
                     suppliers={supplierList}
                   />
                 </FieldRow>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div>
-                    <Label className="text-xs">Número da NF-e</Label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FieldRow label="Nº Nota Fiscal">
                     <Input
-                      className="mt-1"
+                      className="min-w-0 flex-1"
                       value={nfNumber}
                       onChange={(event) => setNfNumber(event.target.value)}
                       placeholder="000002967"
                     />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Série</Label>
+                  </FieldRow>
+                  <FieldRow label="Série">
                     <Input
-                      className="mt-1"
+                      className="min-w-0 flex-1"
                       value={series}
                       onChange={(event) => setSeries(event.target.value)}
                       placeholder="001"
                     />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Data de emissão da NF-e</Label>
-                    <Input
-                      type="date"
-                      className="mt-1"
-                      value={invoiceDate}
-                      onChange={(event) => setInvoiceDate(event.target.value)}
-                    />
-                  </div>
+                  </FieldRow>
                 </div>
+                <FieldRow
+                  label="Data de emissão da NF-e"
+                  tooltip="Data em que a NF-e foi emitida pelo fornecedor."
+                >
+                  <Input
+                    type="date"
+                    className="min-w-0 flex-1"
+                    value={invoiceDate}
+                    onChange={(event) => setInvoiceDate(event.target.value)}
+                  />
+                </FieldRow>
               </>
             ) : null}
 
