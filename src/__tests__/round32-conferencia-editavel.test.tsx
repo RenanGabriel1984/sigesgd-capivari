@@ -293,14 +293,15 @@ describe("R32/D3 — divergências explícitas", () => {
     ).toBe(false);
   });
 
-  it("soma dos itens divergente do total do documento é avisada", () => {
+  it("não compara a soma dos itens com o total geral quando o subtotal não foi identificado", () => {
     renderTable([row()], { documentTotal: 1500 });
-    expect(screen.getByText(/difere do total do documento/)).toBeTruthy();
+    expect(screen.getByText(/Valor total da NF-e: R\\$ 1\\.500,00/)).toBeTruthy();
+    expect(screen.queryByText(/difere do subtotal dos produtos/)).toBeNull();
   });
 
-  it("soma igual ao documento não gera aviso", () => {
-    renderTable([row()], { documentTotal: 1323.5 });
-    expect(screen.queryByText(/difere do total do documento/)).toBeNull();
+  it("subtotal de produtos igual à soma não gera aviso mesmo com total geral diferente", () => {
+    renderTable([row()], { productsTotal: 1323.5, documentTotal: 1500 });
+    expect(screen.queryByText(/difere do subtotal dos produtos/)).toBeNull();
   });
 
   it("tolerância monetária evita falso positivo de arredondamento", () => {
