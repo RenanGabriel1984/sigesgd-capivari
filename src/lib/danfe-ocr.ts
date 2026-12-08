@@ -101,6 +101,10 @@ export interface DanfeItem {
    * caracteres corrompidos — sem reconstruir nada por conta própria.
    */
   rawLine?: string;
+  /** Códigos lidos por fontes OCR quando a identificação diverge. */
+  ocrCodeVariants?: string[];
+  /** Grafias alternativas da descrição lidas entre fontes; uso interno para deduplicar leituras OCR. */
+  ocrDescriptionVariants?: string[];
   /** true quando algum campo do item não foi confirmado pela leitura/aritmética. */
   needsReview?: boolean;
   /** Motivos objetivos da pendência (exibidos na conferência). */
@@ -134,6 +138,8 @@ export interface DanfeParseResult {
   afNumber?: string;
   empenhoNumber?: string;
   processNumber?: string;
+  /** Subtotal de produtos (vProd / “Valor total dos produtos”), distinto do total da NF. */
+  productsTotal?: number;
   totalValue?: number;
   /**
    * Observações por campo: origem da escolha, conflito com a chave de acesso e
@@ -304,7 +310,7 @@ export function validateDanfeFields(parsed: DanfeParseResult): DanfeFieldValidat
 
 export interface DanfeItemsReconciliation {
   itemsTotal: number;
-  documentTotal?: number;
+  productsTotal?: number;
   difference?: number;
   /** true SOMENTE quando há total no documento e a soma dos itens fecha. */
   ok: boolean;
@@ -323,14 +329,17 @@ export function reconcileDanfeItems(parsed: DanfeParseResult): DanfeItemsReconci
   const itemsTotal = roundCents(
     parsed.items.reduce((total, item) => total + (Number(item.totalValue) || 0), 0),
   );
-  if (parsed.totalValue == null || !isFinite(parsed.totalValue)) {
+  // O total geral (vNF) pode incluir parcelas que não pertencem às linhas.
+  // Sem subtotal explícito dos produtos, a conciliação permanece pendente.
+  const comparisonTotal = parsed.productsTotal;
+  if (comparisonTotal == null || !isFinite(comparisonTotal)) {
     return { itemsTotal, ok: false };
   }
-  const documentTotal = roundCents(parsed.totalValue);
-  const difference = roundCents(documentTotal - itemsTotal);
+  const productsTotal = roundCents(comparisonTotal);
+  const difference = roundCents(productsTotal - itemsTotal);
   return {
     itemsTotal,
-    documentTotal,
+    productsTotal,
     difference,
     ok: parsed.items.length > 0 && Math.abs(difference) <= ITEM_TOTAL_TOLERANCE,
   };
@@ -2210,6 +2219,14 @@ function collectTotalCandidates(lines: string[]): TotalCandidate[] {
  * itens é conhecida e coincide com um dos candidatos, ele é o preferido (é a
  * única evidência cruzada disponível). A origem da escolha é registrada.
  */
+function extractProductsTotalValue(lines: string[]): number | undefined {
+  const candidates = collectTotalCandidates(lines).filter((candidate) => candidate.priority === 1);
+  if (candidates.length === 0) return undefined;
+  const distinctValues = new Set(candidates.map((candidate) => roundCents(candidate.value)));
+  if (distinctValues.size !== 1) return undefined;
+  return candidates[0].value;
+}
+
 function extractTotalValue(
   lines: string[],
   items: DanfeItem[],
@@ -2375,9 +2392,8 @@ function extractItems(lines: string[], lineSources?: readonly string[]): DanfeIt
       unitValue: parsed.unitValue,
       totalValue: parsed.totalValue,
       source,
-      ...(notes.length
-        ? { needsReview: true, reviewNotes: notes, rawLine: line.trim().replace(/\s+/g, " ") }
-        : {}),
+      rawLine: line.trim().replace(/\s+/g, " "),
+      ...(notes.length ? { needsReview: true, reviewNotes: notes } : {}),
     });
     if (consumedNext) position++;
   }
@@ -2505,9 +2521,57 @@ function sameMoney(a: number, b: number, tolerance = 0.011): boolean {
  * na comparação — é justamente o campo que o OCR corrompe ("loo84" ×
  * "loos4") — e nunca dois campos são somados.
  */
+function descriptionSimilarity(left: string, right: string): number {
+  if (!left || !right) return 0;
+  if (left === right) return 1;
+  const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= left.length; row++) {
+    let diagonal = previous[0];
+    previous[0] = row;
+    for (let column = 1; column <= right.length; column++) {
+      const above = previous[column];
+      const substitution = diagonal + (left[row - 1] === right[column - 1] ? 0 : 1);
+      previous[column] = Math.min(previous[column] + 1, previous[column - 1] + 1, substitution);
+      diagonal = above;
+    }
+  }
+  return 1 - previous[right.length] / Math.max(left.length, right.length);
+}
+
+/**
+ * Identidade SEMÂNTICA da linha entre fontes OCR. Além da descrição exata,
+ * tolera pequenas corrupções de caracteres quando código ou classificação
+ * fiscal também coincidem e quantidade/unidade/preços são iguais.
+ *
+ * A tolerância aproximada só é usada ENTRE FONTES (página × região) e nunca
+ * remove duas linhas repetidas dentro da mesma leitura.
+ */
 export function itemsLookLikeOcrTwin(a: DanfeItem, b: DanfeItem): boolean {
-  const description = canonicalDescription(a.description);
-  if (!description || description !== canonicalDescription(b.description)) return false;
+  // Quando as duas fontes leram o número sequencial da NF, ele precisa
+  // coincidir. Isso evita fundir linhas diferentes com a mesma descrição,
+  // quantidade e valor.
+  if (a.index != null && b.index != null && a.index !== b.index) return false;
+
+  const descriptionsA = [a.description, ...(a.ocrDescriptionVariants ?? [])]
+    .map(canonicalDescription).filter(Boolean);
+  const descriptionsB = [b.description, ...(b.ocrDescriptionVariants ?? [])]
+    .map(canonicalDescription).filter(Boolean);
+  if (descriptionsA.length === 0 || descriptionsB.length === 0) return false;
+
+  const exactDescription = descriptionsA.some((left) => descriptionsB.includes(left));
+  const codesA = [a.code, ...(a.ocrCodeVariants ?? [])].map((code) => code.trim().toUpperCase()).filter(Boolean);
+  const codesB = [b.code, ...(b.ocrCodeVariants ?? [])].map((code) => code.trim().toUpperCase()).filter(Boolean);
+  const sameCode = codesA.some((code) => codesB.includes(code));
+  const sameFiscalColumns = Boolean(
+    a.ncm && b.ncm && a.ncm === b.ncm &&
+    a.cst && b.cst && a.cst === b.cst
+  );
+  const closeOcrDescription =
+    descriptionsA.some((left) =>
+      descriptionsB.some((right) => descriptionSimilarity(left, right) >= 0.88)
+    ) && (sameCode || sameFiscalColumns);
+  if (!exactDescription && !closeOcrDescription) return false;
+
   if (!(a.totalValue > 0) || !sameMoney(a.totalValue, b.totalValue)) return false;
   // Campo NÃO LIDO por uma das fontes não é conflito — é ausência de leitura.
   // O que não pode acontecer é fundir leituras DIVERGENTES.
@@ -2538,6 +2602,12 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
       continue;
     }
     if (item.code.length > twin.code.length) twin.code = item.code;
+    const codeVariants = [...new Set([
+      twin.code,
+      ...(twin.ocrCodeVariants ?? []),
+      item.code,
+      ...(item.ocrCodeVariants ?? []),
+    ].map((code) => code.trim()).filter(Boolean))];
     if (!twin.unit && item.unit) twin.unit = item.unit;
     if (!(twin.quantity > 0) && item.quantity > 0) {
       twin.quantity = item.quantity;
@@ -2549,16 +2619,41 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
     if (!twin.cst && item.cst) twin.cst = item.cst;
     if (!twin.cst && item.cst) twin.cst = item.cst;
     if (twin.index === undefined && item.index !== undefined) twin.index = item.index;
-    if (item.description.length > twin.description.length) twin.description = item.description;
+    const descriptionVariants = [
+      twin.description,
+      ...(twin.ocrDescriptionVariants ?? []),
+      item.description,
+      ...(item.ocrDescriptionVariants ?? []),
+    ].map((value) => value.trim()).filter(Boolean);
+    const uniqueDescriptionVariants = [...new Set(descriptionVariants)];
+    const canonicalVariants = new Set(uniqueDescriptionVariants.map(canonicalDescription));
+    const descriptionConflict = canonicalVariants.size > 1;
+    if (descriptionConflict) {
+      // Não escolhe uma grafia OCR arbitrária como se fosse o nome correto.
+      // Mantém todas as alternativas para deduplicar fontes adicionais e exige
+      // correção humana no campo de descrição da conferência.
+      twin.code = "";
+      twin.ocrCodeVariants = codeVariants;
+      twin.description = "";
+      twin.ocrDescriptionVariants = uniqueDescriptionVariants;
+    } else if (item.description.length > twin.description.length) {
+      twin.description = item.description;
+    }
     if (item.needsReview) twin.needsReview = true;
     const notes = new Set([...(twin.reviewNotes ?? []), ...(item.reviewNotes ?? [])]);
-    twin.rawLine = twin.rawLine ?? item.rawLine;
-    // Depois de completar os campos, os motivos de pendência são recalculados:
-    // o que faltava em uma leitura pode ter vindo da outra.
+    const rawLines = [...new Set([twin.rawLine, item.rawLine].filter((line): line is string => Boolean(line)))];
+    if (descriptionConflict) {
+      notes.add("Descrição divergente entre leituras OCR — confira e corrija manualmente antes de confirmar.");
+    }
+    twin.rawLine = rawLines.length
+      ? rawLines.join("\n[leitura OCR alternativa]\n")
+      : twin.rawLine ?? item.rawLine;
+    // Depois de completar os campos, os motivos de pendência são recalculados.
     const reconstructed = [...notes].some((note) => /reconstruídos/i.test(note));
     const updated = itemReviewNotes({ ...twin, recovered: reconstructed });
-    twin.needsReview = updated.length > 0 ? true : undefined;
-    twin.reviewNotes = updated.length > 0 ? updated : undefined;
+    const finalNotes = [...new Set([...updated, ...(descriptionConflict ? ["Descrição divergente entre leituras OCR — confira e corrija manualmente antes de confirmar."] : [])])];
+    twin.needsReview = finalNotes.length > 0 ? true : undefined;
+    twin.reviewNotes = finalNotes.length > 0 ? finalNotes : undefined;
   }
   return out;
 }
@@ -2867,6 +2962,7 @@ export function parseDanfeText(
 
   const items = extractItems(lines, sources);
   const totalResult = extractTotalValue(lines, items);
+  const productsTotal = extractProductsTotalValue(lines);
 
   // ─── Número, série e emissão: a chave válida é a fonte autoritativa ────
   const notes: Record<string, string> = {};
@@ -3113,6 +3209,7 @@ type EmissionResult = { value?: string; note?: string };
       empenhoNumber ||
       processNumber ||
       totalValue !== undefined ||
+      productsTotal !== undefined ||
       items.length,
   );
 
@@ -3140,6 +3237,7 @@ type EmissionResult = { value?: string; note?: string };
     empenhoNumber,
     processNumber,
     totalValue,
+    productsTotal,
     notes,
     confidence,
   };

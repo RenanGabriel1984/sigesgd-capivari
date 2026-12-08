@@ -20,6 +20,7 @@ import {
 } from "@/components/NfeReviewTable";
 import {
   nfeItemTotalMismatch,
+  validateNfeReviewProductsTotal,
   parseDecimalInput,
   parseMoneyInput,
   parseQuantityInput,
@@ -70,6 +71,8 @@ function row(overrides: Partial<NfeReviewRow> = {}): NfeReviewRow {
       totalValue: 1323.5,
     },
     originalValues: {
+      code: "231071",
+      description: "KIT TECLADO E MOUSE USB SLIM CHOCO",
       quantity: 25,
       unit: "PC",
       unitValue: 52.94,
@@ -85,7 +88,11 @@ function row(overrides: Partial<NfeReviewRow> = {}): NfeReviewRow {
 
 function renderTable(
   rows: NfeReviewRow[],
-  extra: { documentTotal?: number } = {},
+  extra: {
+    documentTotal?: number;
+    productsTotal?: number;
+    onRemove?: (index: number) => void;
+  } = {},
 ) {
   const onUpdate = vi.fn<(index: number, patch: any) => void>();
   const lastPatch = () =>
@@ -96,6 +103,8 @@ function renderTable(
       products={[PRODUCT]}
       onUpdate={onUpdate}
       documentTotal={extra.documentTotal}
+      productsTotal={extra.productsTotal}
+      onRemove={extra.onRemove}
     />,
   );
   return { ...utils, onUpdate, lastPatch };
@@ -106,6 +115,8 @@ describe("R32/D3 — campos editáveis mesmo com valores válidos do OCR", () =>
     renderTable([row()]);
 
     for (const label of [
+      /Código do fornecedor do item 1/,
+      /Descrição do item 1/,
       /Quantidade do item 1/,
       /Unidade do item 1/,
       /Valor unitário do item 1/,
@@ -163,6 +174,47 @@ describe("R32/D3 — campos editáveis mesmo com valores válidos do OCR", () =>
 
     const patch = lastPatch();
     expect(patch.item.unit).toBe("CX");
+  });
+});
+
+describe("R32/D3 — correção dos campos textuais e remoção de linha", () => {
+  it("permite corrigir código e descrição sem perder os valores reconhecidos", () => {
+    const { onUpdate, lastPatch } = renderTable([row()]);
+
+    fireEvent.change(screen.getByLabelText(/Código do fornecedor do item 1/), {
+      target: { value: "2769" },
+    });
+    expect(lastPatch().item.code).toBe("2769");
+
+    fireEvent.change(screen.getByLabelText(/Descrição do item 1/), {
+      target: { value: "Café Tradicional Vácuo 500gr Odebrechit" },
+    });
+    expect(lastPatch().item.description).toBe("Café Tradicional Vácuo 500gr Odebrechit");
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it("não marca como alterada uma linha que já chegou com campos OCR ambíguos em branco", () => {
+    const ambiguous = row({
+      item: { ...row().item, code: "", description: "" },
+      originalValues: {
+        code: "",
+        description: "",
+        quantity: 25,
+        unit: "PC",
+        unitValue: 52.94,
+        totalValue: 1323.5,
+      },
+    });
+    renderTable([ambiguous]);
+    expect(screen.queryByText("alterado na conferência")).toBeNull();
+  });
+
+  it("permite remover uma linha identificada como indevida", () => {
+    const onRemove = vi.fn();
+    renderTable([row()], { onRemove });
+
+    fireEvent.click(screen.getByRole("button", { name: /Remover item 1/ }));
+    expect(onRemove).toHaveBeenCalledWith(0);
   });
 });
 
@@ -228,6 +280,14 @@ describe("R32/D3 — divergências explícitas", () => {
     expect(result.message).toMatch(/não confere/);
   });
 
+  it("descrição em branco depois de divergência OCR bloqueia o avanço", () => {
+    const result = validateNfeReviewItems([
+      { item: { ...row().item, description: "" } },
+    ]);
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/descrição do produto/i);
+  });
+
   it("quantidade zerada/negativa é bloqueada e sinalizada", () => {
     renderTable([
       row({
@@ -249,20 +309,52 @@ describe("R32/D3 — divergências explícitas", () => {
     ).toBe(false);
   });
 
-  it("soma dos itens divergente do total do documento é avisada", () => {
+  it("não compara a soma dos itens com o total geral quando o subtotal não foi identificado", () => {
     renderTable([row()], { documentTotal: 1500 });
-    expect(screen.getByText(/difere do total do documento/)).toBeTruthy();
+    expect(screen.getByText("Valor total da NF-e: R$ 1.500,00")).toBeTruthy();
+    expect(screen.getByText(/subtotal dos produtos não foi identificado/i)).toBeTruthy();
+    expect(screen.queryByText(/difere do subtotal dos produtos/)).toBeNull();
   });
 
-  it("soma igual ao documento não gera aviso", () => {
-    renderTable([row()], { documentTotal: 1323.5 });
-    expect(screen.queryByText(/difere do total do documento/)).toBeNull();
+  it("subtotal de produtos igual à soma não gera aviso mesmo com total geral diferente", () => {
+    renderTable([row()], { productsTotal: 1323.5, documentTotal: 1500 });
+    expect(screen.queryByText(/difere do subtotal dos produtos/)).toBeNull();
   });
 
   it("tolerância monetária evita falso positivo de arredondamento", () => {
     expect(
       nfeItemTotalMismatch({ ...row().item, totalValue: 1323.51 }),
     ).toBeNull();
+  });
+});
+
+describe("R32/D3 — conferência com o subtotal dos produtos", () => {
+  it("bloqueia uma soma divergente do subtotal explícito dos produtos", () => {
+    const result = validateNfeReviewProductsTotal([row()], 1613);
+    expect(result.checked).toBe(true);
+    expect(result.ok).toBe(false);
+    expect(result.itemsTotal).toBe(1323.5);
+    expect(result.expectedTotal).toBe(1613);
+    expect(result.message).toMatch(/subtotal de produtos/i);
+  });
+
+  it("aceita soma igual ao subtotal com tolerância de arredondamento", () => {
+    expect(validateNfeReviewProductsTotal([row()], 1323.54).ok).toBe(true);
+  });
+
+  it("não compara contra o total da NF quando o subtotal dos produtos não foi identificado", () => {
+    expect(validateNfeReviewProductsTotal([row()], undefined)).toMatchObject({
+      ok: true,
+      checked: false,
+      itemsTotal: 1323.5,
+    });
+  });
+
+  it("a tabela identifica que a comparação é com o subtotal dos produtos", () => {
+    renderTable([row()], { productsTotal: 1500, documentTotal: 1600 });
+    expect(screen.getByText(/Total dos produtos: R\$ 1\.500,00/)).toBeTruthy();
+    expect(screen.getByText(/Valor total da NF-e: R\$ 1\.600,00/)).toBeTruthy();
+    expect(screen.getByText(/subtotal dos produtos/)).toBeTruthy();
   });
 });
 

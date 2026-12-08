@@ -55,6 +55,8 @@ export interface NfeData {
   emitterName?: string;
   natureOperation?: string;
   totalValue?: number;
+  /** Soma dos vProd / subtotal dos produtos, distinto do total da NF-e. */
+  productsTotal?: number;
   /** Informações complementares (infCpl) — pode conter pedido/contrato */
   additionalInfo?: string;
   /** Pedido/contrato detectado nas informações adicionais (melhor esforço) */
@@ -414,6 +416,8 @@ export function parseNfeXml(xmlText: string): NfeData {
   const orderMatch = infCpl ? infCpl.match(PEDIDO_PATTERN) : null;
 
   const emissionRaw = firstString(ide.dhEmi) ?? firstString(ide.dEmi) ?? "";
+  const icmsTotals = nfe?.total?.ICMSTot ?? infNFe?.total?.ICMSTot;
+  const productsTotal = parseNum(icmsTotals?.vProd);
 
   return {
     accessKey,
@@ -423,7 +427,8 @@ export function parseNfeXml(xmlText: string): NfeData {
     emitterCnpj: firstString(emit.CNPJ),
     emitterName: firstString(emit.xNome),
     natureOperation: firstString(ide.natOp),
-    totalValue: parseNum(nfe?.total?.ICMSTot?.vNF) ?? parseNum(infNFe?.total?.ICMSTot?.vNF),
+    totalValue: parseNum(icmsTotals?.vNF),
+    productsTotal,
     additionalInfo: infCpl,
     orderReference: orderMatch ? orderMatch[1] : undefined,
     // AF / Processo Administrativo / Empenho: só quando rotulados no documento
