@@ -319,27 +319,27 @@ export function validateNfeReviewProductsTotal(
 
 export interface NfeReviewTotals {
   itemsTotal: number;
-  documentTotal?: number;
+  productsTotal?: number;
   difference?: number;
-  /** true apenas quando existe total no documento e ele diverge da soma. */
+  /** true apenas quando existe subtotal dos produtos e ele diverge da soma. */
   diverges: boolean;
 }
 
-/** Soma dos itens × total do documento (para o aviso da conferência). */
+/** Soma dos itens × subtotal explícito dos produtos (para o aviso da conferência). */
 export function nfeReviewTotals(
   rows: ReadonlyArray<{ item: NfeItem }>,
-  documentTotal?: number,
+  productsTotal?: number,
 ): NfeReviewTotals {
   const itemsTotal = roundMoney(
     rows.reduce((total, row) => total + (Number(row.item.totalValue) || 0), 0),
   );
-  if (documentTotal == null || !Number.isFinite(documentTotal)) {
+  if (productsTotal == null || !Number.isFinite(productsTotal)) {
     return { itemsTotal, diverges: false };
   }
-  const difference = roundMoney(documentTotal - itemsTotal);
+  const difference = roundMoney(productsTotal - itemsTotal);
   return {
     itemsTotal,
-    documentTotal: roundMoney(documentTotal),
+    productsTotal: roundMoney(productsTotal),
     difference,
     diverges: Math.abs(difference) > MONEY_TOLERANCE,
   };
