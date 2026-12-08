@@ -6,6 +6,7 @@ import { Copy, Plus } from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
 import { AppShell } from "@/components/AppShell";
+import { FileUpload } from "@/components/FileUpload";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -111,6 +112,7 @@ import {
   validateNfeReviewProductsTotal,
 } from "@/lib/nfe-item-edit";
 import { useAuth } from "@/hooks/use-auth";
+import { validateManualEntryDraft } from "@/lib/manual-entry-validation";
 
 /** Origem DANFE/OCR registrada na entrada confirmada (§15). */
 const DANFE_SOURCE_OBSERVATION =
@@ -131,6 +133,16 @@ const EMPTY_NFE: NfeData = {
   items: [],
 };
 
+type ManualEntryOrigin = "purchase" | "donation" | "other";
+
+function todayAsInputDate(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 type ManualEntryItem = {
   productId: string;
   quantity: number;
@@ -148,7 +160,7 @@ type ManualEntryItem = {
 const emptyEntryItem = (): ManualEntryItem => ({
   productId: "",
   quantity: 1,
-  unitOfMeasure: "un",
+  unitOfMeasure: "",
   unitCost: "",
   brand: "",
   model: "",
@@ -298,6 +310,10 @@ function EntriesPage() {
   const [nfNumber, setNfNumber] = useState("");
   const [series, setSeries] = useState("001");
   const [invoiceDate, setInvoiceDate] = useState("");
+  const [receivedDate, setReceivedDate] = useState(todayAsInputDate);
+  const [manualOriginType, setManualOriginType] = useState<ManualEntryOrigin | "">("");
+  const [manualOriginDescription, setManualOriginDescription] = useState("");
+  const [manualDocumentStorageId, setManualDocumentStorageId] = useState("");
   const [cSupplierId, setcSupplierId] = useState<string | null>(null);
   const [areaId, setAreaId] = useState("");
   const [observation, setObservation] = useState("");
@@ -396,6 +412,10 @@ function EntriesPage() {
     setNfNumber("");
     setSeries("001");
     setInvoiceDate("");
+    setReceivedDate(todayAsInputDate());
+    setManualOriginType("");
+    setManualOriginDescription("");
+    setManualDocumentStorageId("");
     setcSupplierId(null);
     setAreaId("");
     setManualMaterialType("");
@@ -928,15 +948,34 @@ function EntriesPage() {
    * fica identificado para retomada sem recriar a entrada.
    */
   const handleCreateDraft = async () => {
-    const withProduct = items.filter((item) => item.productId);
-    if (withProduct.length === 0) {
-      toast.error("Adicione pelo menos um item à entrada.");
+    const validationError = validateManualEntryDraft(items, areaId);
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+    if (!manualOriginType) {
+      toast.error("Escolha o tipo de entrada (compra, doação ou outra origem).");
       return;
     }
     if (!manualMaterialType) {
       toast.error(
         "Escolha o tipo de material (consumo ou permanente) antes de criar a entrada.",
       );
+      return;
+    }
+    if (!receivedDate || !Number.isFinite(new Date(`${receivedDate}T12:00:00`).getTime())) {
+      toast.error("Informe uma data válida de recebimento.");
+      return;
+    }
+
+    const selectedSupplier =
+      manualOriginType === "purchase"
+        ? supplierList.find((supplier) => supplier._id === cSupplierId)
+        : null;
+    const originDescription =
+      selectedSupplier?.legalName || manualOriginDescription.trim();
+    if (!originDescription) {
+      toast.error("Informe o fornecedor, doador ou outra origem da entrada.");
       return;
     }
 
@@ -957,28 +996,38 @@ function EntriesPage() {
           await confirmEntry({ entryId: entryId as any });
         },
         payload: {
-          receivedAt:
-            (invoiceDate && new Date(`${invoiceDate}T12:00:00`).getTime()) ||
-            Date.now(),
-          originType: "purchase",
-          supplierId: (cSupplierId || undefined) as any,
-          invoiceNumber: nfNumber || undefined,
-          invoiceDate: invoiceDate || undefined,
-          series,
-          purchaseAuthorizationNumber: cAfNumber || undefined,
-          processNumber: cProcessNumber || undefined,
-          empenhoNumber: cEmpenhoNumber || undefined,
-          observation: observation || undefined,
-          items: withProduct.map((item) => ({
+          receivedAt: new Date(`${receivedDate}T12:00:00`).getTime(),
+          originType: manualOriginType,
+          supplierId: (selectedSupplier?._id || undefined) as any,
+          invoiceNumber:
+            manualOriginType === "purchase" ? nfNumber || undefined : undefined,
+          invoiceDate:
+            manualOriginType === "purchase" ? invoiceDate || undefined : undefined,
+          series: manualOriginType === "purchase" ? series || undefined : undefined,
+          documentStorageId: manualDocumentStorageId || undefined,
+          purchaseAuthorizationNumber:
+            manualOriginType === "purchase" ? cAfNumber || undefined : undefined,
+          processNumber:
+            manualOriginType === "purchase" ? cProcessNumber || undefined : undefined,
+          empenhoNumber:
+            manualOriginType === "purchase" ? cEmpenhoNumber || undefined : undefined,
+          observation:
+            [
+              `Origem declarada: ${originDescription}`,
+              observation.trim(),
+            ]
+              .filter(Boolean)
+              .join("\n") || undefined,
+          items: items.map((item) => ({
             productId: item.productId as any,
-            quantity: Number(item.quantity) || 0,
+            quantity: Number(item.quantity),
             unitOfMeasure: item.unitOfMeasure,
             unitCost: Number(item.unitCost) || undefined,
             brand: item.brand || undefined,
             model: item.model || undefined,
             specification: item.specification || undefined,
             areaId: (item.areaId || undefined) as any,
-            locationId: (item.locationId || undefined) as any,
+            locationId: item.locationId as any,
             photoStorageId: item.photoStorageId || undefined,
             supplierLotNumber: item.supplierLotNumber || undefined,
           })),
@@ -1213,7 +1262,7 @@ function EntriesPage() {
           if (!value) resetCreateForm();
         }}
       >
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>Nova Entrada</DialogTitle>
             <DialogDescription>
@@ -1222,44 +1271,104 @@ function EntriesPage() {
           </DialogHeader>
 
           <div className="space-y-4">
-            <FieldRow label="Nº Nota Fiscal">
-              <Input
-                className="min-w-0 flex-1"
-                value={nfNumber}
-                onChange={(event) => setNfNumber(event.target.value)}
-                placeholder="000002967"
-              />
+            <FieldRow label="Tipo de entrada *">
+              <Select
+                value={manualOriginType || "none"}
+                onValueChange={(value) =>
+                  setManualOriginType(value === "none" ? "" : (value as ManualEntryOrigin))
+                }
+              >
+                <SelectTrigger className="mt-1 h-10 w-full min-w-0 max-w-full">
+                  <SelectValue placeholder="Escolha a origem da entrada" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Escolha a origem da entrada</SelectItem>
+                  <SelectItem value="purchase">Compra</SelectItem>
+                  <SelectItem value="donation">Doação</SelectItem>
+                  <SelectItem value="other">Outra origem (com justificativa)</SelectItem>
+                </SelectContent>
+              </Select>
             </FieldRow>
-            <FieldRow label="Série">
-              <Input
-                className="min-w-0 flex-1"
-                value={series}
-                onChange={(event) => setSeries(event.target.value)}
-                placeholder="001"
-              />
-            </FieldRow>
-            <FieldRow
-              label="Data de emissão da NF-e"
-              tooltip="Data em que a NF-e foi emitida pelo fornecedor."
-            >
+            <p className="text-xs text-muted-foreground">
+              Devoluções e transferências devem ser registradas nos respectivos fluxos.
+              Inventário inicial e ajustes de saldo devem usar os fluxos próprios de inventário e ajuste.
+            </p>
+
+            <FieldRow label="Data de recebimento *">
               <Input
                 type="date"
+                required
                 className="min-w-0 flex-1"
-                value={invoiceDate}
-                onChange={(event) => setInvoiceDate(event.target.value)}
+                value={receivedDate}
+                onChange={(event) => setReceivedDate(event.target.value)}
               />
             </FieldRow>
-            <FieldRow label="Fornecedor">
-              <SupplierSelect
-                value={cSupplierId}
-                onChange={setcSupplierId}
-                suppliers={supplierList}
-              />
-            </FieldRow>
+
             <FieldRow
-              label="Tipo de material"
-              tooltip="Classificação obrigatória: o sistema não presume que toda entrada é material de consumo."
+              label={
+                manualOriginType === "donation"
+                  ? "Doador / origem declarada *"
+                  : manualOriginType === "other"
+                    ? "Origem / justificativa *"
+                    : "Fornecedor / origem declarada *"
+              }
             >
+              <Input
+                className="min-w-0 flex-1"
+                value={manualOriginDescription}
+                onChange={(event) => setManualOriginDescription(event.target.value)}
+                placeholder={
+                  manualOriginType === "donation"
+                    ? "Nome do doador ou instituição"
+                    : manualOriginType === "other"
+                      ? "Descreva a origem e a justificativa"
+                      : "Nome do fornecedor (ou selecione o cadastro abaixo)"
+                }
+              />
+            </FieldRow>
+
+            {manualOriginType === "purchase" ? (
+              <>
+                <FieldRow label="Fornecedor cadastrado (opcional)">
+                  <SupplierSelect
+                    value={cSupplierId}
+                    onChange={setcSupplierId}
+                    suppliers={supplierList}
+                  />
+                </FieldRow>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FieldRow label="Nº Nota Fiscal">
+                    <Input
+                      className="min-w-0 flex-1"
+                      value={nfNumber}
+                      onChange={(event) => setNfNumber(event.target.value)}
+                      placeholder="000002967"
+                    />
+                  </FieldRow>
+                  <FieldRow label="Série">
+                    <Input
+                      className="min-w-0 flex-1"
+                      value={series}
+                      onChange={(event) => setSeries(event.target.value)}
+                      placeholder="001"
+                    />
+                  </FieldRow>
+                </div>
+                <FieldRow
+                  label="Data de emissão da NF-e"
+                  tooltip="Data em que a NF-e foi emitida pelo fornecedor."
+                >
+                  <Input
+                    type="date"
+                    className="min-w-0 flex-1"
+                    value={invoiceDate}
+                    onChange={(event) => setInvoiceDate(event.target.value)}
+                  />
+                </FieldRow>
+              </>
+            ) : null}
+
+            <FieldRow label="Tipo de material *">
               <Select
                 value={manualMaterialType || "none"}
                 onValueChange={(value) =>
@@ -1280,13 +1389,17 @@ function EntriesPage() {
                 </SelectContent>
               </Select>
             </FieldRow>
-            <FieldRow label="Área de destino">
-              <Select value={areaId || "none"} onValueChange={(value) => setAreaId(value === "none" ? "" : value)}>
+
+            <FieldRow label="Área / subestoque padrão">
+              <Select
+                value={areaId || "none"}
+                onValueChange={(value) => setAreaId(value === "none" ? "" : value)}
+              >
                 <SelectTrigger className="mt-1 h-10 w-full min-w-0 max-w-full">
-                  <SelectValue placeholder="Selecionar área" />
+                  <SelectValue placeholder="Selecionar área padrão" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Sem área definida</SelectItem>
+                  <SelectItem value="none">Definir a área em cada item</SelectItem>
                   {(areas ?? []).map((area) => (
                     <SelectItem key={area._id} value={area._id}>
                       {area.name}
@@ -1295,34 +1408,51 @@ function EntriesPage() {
                 </SelectContent>
               </Select>
             </FieldRow>
-            <FieldRow label="Número da AF">
-              <Input
-                className="min-w-0 flex-1"
-                value={cAfNumber}
-                onChange={(event) => setCAfNumber(event.target.value)}
-                placeholder="2223/2026"
+
+            {manualOriginType === "purchase" ? (
+              <>
+                <FieldRow label="Número da AF">
+                  <Input
+                    className="min-w-0 flex-1"
+                    value={cAfNumber}
+                    onChange={(event) => setCAfNumber(event.target.value)}
+                    placeholder="2386/2026"
+                  />
+                </FieldRow>
+                <FieldRow label="Número do Processo Administrativo">
+                  <Input
+                    className="min-w-0 flex-1"
+                    value={cProcessNumber}
+                    onChange={(event) => setCProcessNumber(event.target.value)}
+                  />
+                </FieldRow>
+                <FieldRow label="Número do Empenho">
+                  <Input
+                    className="min-w-0 flex-1"
+                    value={cEmpenhoNumber}
+                    onChange={(event) => setCEmpenhoNumber(event.target.value)}
+                    placeholder="8380/2026"
+                  />
+                </FieldRow>
+              </>
+            ) : null}
+
+            <FieldRow label="Documento comprobatório">
+              <FileUpload
+                storageId={manualDocumentStorageId}
+                onUpload={setManualDocumentStorageId}
+                onRemove={() => setManualDocumentStorageId("")}
+                accept=".pdf,application/pdf,image/*"
+                label="Anexe a nota, recibo, termo de doação ou outro comprovante"
               />
             </FieldRow>
-            <FieldRow label="Número do Processo Administrativo">
-              <Input
-                className="min-w-0 flex-1"
-                value={cProcessNumber}
-                onChange={(event) => setCProcessNumber(event.target.value)}
-              />
-            </FieldRow>
-            <FieldRow label="Número do Empenho">
-              <Input
-                className="min-w-0 flex-1"
-                value={cEmpenhoNumber}
-                onChange={(event) => setCEmpenhoNumber(event.target.value)}
-                placeholder="778/2026"
-              />
-            </FieldRow>
+
             <FieldRow label="Observação">
               <Input
                 className="min-w-0 flex-1"
                 value={observation}
                 onChange={(event) => setObservation(event.target.value)}
+                placeholder="Informações complementares"
               />
             </FieldRow>
 
@@ -1355,7 +1485,7 @@ function EntriesPage() {
               Cancelar
             </Button>
             <Button onClick={() => void handleCreateDraft()} disabled={manualSaving}>
-              {manualSaving ? "Registrando…" : "Criar entrada"}
+              {manualSaving ? "Registrando…" : "Confirmar e registrar entrada"}
             </Button>
           </DialogFooter>
         </DialogContent>

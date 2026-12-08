@@ -1,10 +1,14 @@
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ExternalLink, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronsUpDown, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { FileUpload } from "@/components/FileUpload";
-import { UNITS_OF_MEASURE, UNIT_LABELS } from "@/types/constants";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { UNIT_LABELS } from "@/types/constants";
 import { maskCurrency } from "@/lib/br-validators";
 
 interface ItemEditorProps {
@@ -32,6 +36,8 @@ export function NewEntryItemsEditor({
   onRemoveItem,
   onNewProduct,
 }: ItemEditorProps) {
+  const [openProductIndex, setOpenProductIndex] = useState<number | null>(null);
+
   return (
     <div className="border-t pt-4">
       <div className="space-y-3">
@@ -41,10 +47,11 @@ export function NewEntryItemsEditor({
             variant="ghost"
             size="sm"
             className="h-6 px-1.5 text-xs gap-1 text-primary"
+            type="button"
             onClick={onNewProduct}
           >
             <ExternalLink className="h-3 w-3" />
-            Novo Item
+            Cadastrar produto
           </Button>
         </div>
 
@@ -72,24 +79,66 @@ export function NewEntryItemsEditor({
             <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2">
                 <Label className="text-xs">Produto *</Label>
-                <Select
-                  value={item.productId}
-                  onValueChange={(value) =>
-                    onUpdateItem(index, 'productId', String(value))
-                  }
-                >
-                  <SelectTrigger className="mt-1 h-8">
-                    <SelectValue placeholder="Selecionar produto" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {products.map((product) => (
-                      <SelectItem key={product._id} value={product._id}>
-                        {product.name}
-                        {product.brand ? ` (${product.brand})` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {(() => {
+                  const selectedProduct = products.find((product) => product._id === item.productId);
+                  return (
+                    <Popover
+                      open={openProductIndex === index}
+                      onOpenChange={(open) => setOpenProductIndex(open ? index : null)}
+                    >
+                      <PopoverTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          role="combobox"
+                          aria-expanded={openProductIndex === index}
+                          className="mt-1 h-9 w-full justify-between font-normal"
+                        >
+                          <span className={cn("truncate text-left", !selectedProduct && "text-muted-foreground")}>
+                            {selectedProduct
+                              ? `${selectedProduct.name}${selectedProduct.internalCode ? ` · ${selectedProduct.internalCode}` : ""}`
+                              : "Selecionar produto"}
+                          </span>
+                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+                        <Command>
+                          <CommandInput placeholder="Buscar por nome, código, marca ou modelo..." />
+                          <CommandList>
+                            <CommandEmpty>Nenhum produto ativo encontrado.</CommandEmpty>
+                            <CommandGroup>
+                              {products.map((product) => (
+                                <CommandItem
+                                  key={product._id}
+                                  value={`${product.name} ${product.internalCode ?? ""} ${product.brand ?? ""} ${product.model ?? ""}`}
+                                  onSelect={() => {
+                                    onUpdateItem(index, "productId", String(product._id));
+                                    onUpdateItem(index, "unitOfMeasure", String(product.unitOfMeasure ?? ""));
+                                    setOpenProductIndex(null);
+                                  }}
+                                >
+                                  <Check
+                                    className={cn(
+                                      "mr-2 h-4 w-4",
+                                      item.productId === product._id ? "opacity-100" : "opacity-0",
+                                    )}
+                                  />
+                                  <span className="min-w-0 flex-1 truncate">{product.name}</span>
+                                  {product.internalCode ? (
+                                    <span className="ml-2 shrink-0 text-xs text-muted-foreground">
+                                      {product.internalCode}
+                                    </span>
+                                  ) : null}
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                  );
+                })()}
               </div>
             </div>
 
@@ -98,7 +147,8 @@ export function NewEntryItemsEditor({
                 <Label className="text-xs">Quantidade *</Label>
                 <Input
                   type="number"
-                  min="1"
+                  min="0.001"
+                  step="any"
                   value={item.quantity}
                   onChange={(event) =>
                     onUpdateItem(index, 'quantity', event.target.value)
@@ -107,24 +157,12 @@ export function NewEntryItemsEditor({
                 />
               </div>
               <div>
-                <Label className="text-xs">Unidade</Label>
-                <Select
-                  value={item.unitOfMeasure}
-                  onValueChange={(value) =>
-                    onUpdateItem(index, 'unitOfMeasure', String(value))
-                  }
-                >
-                  <SelectTrigger className="mt-1 h-8">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {UNITS_OF_MEASURE.map((unit) => (
-                      <SelectItem key={unit} value={unit}>
-                        {UNIT_LABELS[unit] ?? unit}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label className="text-xs">Unidade do produto</Label>
+                <Input
+                  readOnly
+                  value={item.unitOfMeasure ? (UNIT_LABELS[item.unitOfMeasure] ?? item.unitOfMeasure) : "Definida ao selecionar o produto"}
+                  className="mt-1 h-8 bg-muted/40"
+                />
               </div>
             </div>
 
@@ -152,7 +190,7 @@ export function NewEntryItemsEditor({
             </div>
 
             <div>
-              <Label className="text-xs">Área / subestoque</Label>
+              <Label className="text-xs">Área / subestoque (padrão da entrada ou substituição)</Label>
               <Select
                 value={item.areaId || "default"}
                 disabled={disableAreaSelection}
@@ -165,7 +203,7 @@ export function NewEntryItemsEditor({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="default">
-                    {defaultAreaName ? `Padrão — ${defaultAreaName}` : "Padrão da entrada"}
+                    {defaultAreaName ? `Padrão — ${defaultAreaName}` : "Escolha uma área neste item"}
                   </SelectItem>
                   {areas.map((area) => (
                     <SelectItem key={area._id} value={area._id}>
@@ -178,7 +216,7 @@ export function NewEntryItemsEditor({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs">Custo por unidade *</Label>
+                <Label className="text-xs">Custo unitário (quando informado)</Label>
                 <Input
                   inputMode="decimal"
                   value={maskCurrency(item.unitCost)}
@@ -190,7 +228,7 @@ export function NewEntryItemsEditor({
                 />
               </div>
               <div>
-                <Label className="text-xs">Local de destino</Label>
+                <Label className="text-xs">Armário / local de destino *</Label>
                 <Select
                   value={item.locationId}
                   onValueChange={(value) =>
@@ -198,7 +236,7 @@ export function NewEntryItemsEditor({
                   }
                 >
                   <SelectTrigger className="mt-1 h-8">
-                    <SelectValue placeholder="Opcional" />
+                    <SelectValue placeholder="Selecione o armário" />
                   </SelectTrigger>
                   <SelectContent>
                     {locations.map((location) => (
