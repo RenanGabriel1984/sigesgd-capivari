@@ -432,7 +432,8 @@ export function NfeReviewTable({
                             unitValue: parseMoneyInput(raw),
                           }),
                         }),
-                      , formatMoneyInput)}
+                        formatMoneyInput,
+                      )}
                     />
                     {original && revision.unitValueChanged && (
                       <p className="text-[10px] text-amber-700">
@@ -458,7 +459,8 @@ export function NfeReviewTable({
                             totalValue: parseMoneyInput(raw),
                           }),
                         }),
-                      , formatMoneyInput)}
+                        formatMoneyInput,
+                      )}
                     />
                     {original && revision.totalValueChanged && (
                       <p className="text-[10px] text-amber-700">
