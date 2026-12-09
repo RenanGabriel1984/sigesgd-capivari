@@ -53,6 +53,7 @@ import {
   type NfeReviewRow,
 } from "@/components/NfeReviewTable";
 import { NfeEntrySummary } from "@/components/NfeEntrySummary";
+import { EntryDetailsDialog } from "@/components/EntryDetailsDialog";
 import { QuickProductForm } from "@/components/QuickProductForm";
 import { SupplierForm } from "@/components/SupplierForm";
 import { SupplierSelect } from "@/components/SupplierSelect";
@@ -299,6 +300,7 @@ function EntriesPage() {
 
   // ── Listagem / diálogos ──
   const [search, setSearch] = useState("");
+  const [detailsEntryId, setDetailsEntryId] = useState<string | null>(null);
   const [newEntryOpen, setNewEntryOpen] = useState(false);
   const [xmlOpen, setXmlOpen] = useState(false);
   const [danfeOpen, setDanfeOpen] = useState(false);
@@ -1171,7 +1173,18 @@ function EntriesPage() {
           <TableBody>
             {filteredEntries.map((entry) => (
               <TableRow key={entry._id}>
-                <TableCell className="font-medium">{entry.entryNumber}</TableCell>
+                <TableCell className="font-medium">
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 font-medium"
+                    aria-label={`Abrir detalhes da entrada ${entry.entryNumber}`}
+                    onClick={() => setDetailsEntryId(String(entry._id))}
+                  >
+                    {entry.entryNumber}
+                  </Button>
+                </TableCell>
                 <TableCell className="min-w-0 max-w-full overflow-hidden">
                   <span className="block min-w-0 truncate">
                     {entry.supplier?.legalName ?? "—"}
@@ -1924,6 +1937,11 @@ function EntriesPage() {
           </DialogContent>
         </Dialog>
       ) : null}
+
+      <EntryDetailsDialog
+        entryId={detailsEntryId}
+        onClose={() => setDetailsEntryId(null)}
+      />
 
       {/* ── Cadastro inline de fornecedor (mesmo formulário completo) ── */}
       <SupplierForm
