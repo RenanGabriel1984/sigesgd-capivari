@@ -16,6 +16,7 @@
 import { useState } from "react";
 import type { ChangeEvent } from "react";
 import { Trash2 } from "lucide-react";
+import { formatCurrency } from "@/lib/br-validators";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -95,7 +96,12 @@ const STATUS_LABEL: Record<ProductMatchStatus, { label: string; className: strin
 
 function formatMoney(value: number | undefined | null): string {
   if (value == null || !isFinite(value)) return "—";
-  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+  return formatCurrency(value);
+}
+
+function formatMoneyInput(value: number | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "";
+  return formatCurrency(value);
 }
 
 /**
@@ -142,10 +148,11 @@ export function NfeReviewTable({
     field: string,
     current: number | undefined,
     apply: (raw: string) => void,
+    formatValue: (value: number | undefined) => string = formatDecimalInput,
   ) => {
     const key = fieldKey(index, field);
     return {
-      value: editing[key] ?? formatDecimalInput(current),
+      value: editing[key] ?? formatValue(current),
       onChange: (event: ChangeEvent<HTMLInputElement>) => {
         const raw = event.target.value;
         setEditing((previous) => ({ ...previous, [key]: raw }));
@@ -418,14 +425,14 @@ export function NfeReviewTable({
                       inputMode="decimal"
                       aria-label={`Valor unitário do item ${review.item.lineNumber ?? index + 1}`}
                       className={changedClass(revision.unitValueChanged)}
-                      placeholder="0,00"
+                      placeholder="R$ 0,00"
                       {...textProps(index, "unitValue", review.item.unitValue, (raw) =>
                         onUpdate(index, {
                           item: reconcileItemTotal(review.item, {
                             unitValue: parseMoneyInput(raw),
                           }),
                         }),
-                      )}
+                      , formatMoneyInput)}
                     />
                     {original && revision.unitValueChanged && (
                       <p className="text-[10px] text-amber-700">
@@ -444,14 +451,14 @@ export function NfeReviewTable({
                       inputMode="decimal"
                       aria-label={`Valor total do item ${review.item.lineNumber ?? index + 1}`}
                       className={changedClass(revision.totalValueChanged)}
-                      placeholder="0,00"
+                      placeholder="R$ 0,00"
                       {...textProps(index, "totalValue", review.item.totalValue, (raw) =>
                         onUpdate(index, {
                           item: reconcileItemTotal(review.item, {
                             totalValue: parseMoneyInput(raw),
                           }),
                         }),
-                      )}
+                      , formatMoneyInput)}
                     />
                     {original && revision.totalValueChanged && (
                       <p className="text-[10px] text-amber-700">
