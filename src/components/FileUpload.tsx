@@ -255,7 +255,7 @@ export function FileUpload({
         </div>
       ) : (
         <div
-          className={`flex items-center gap-2 p-3 border rounded-lg border-dashed cursor-pointer transition-colors ${
+          className={`flex w-full min-w-0 flex-col items-stretch gap-2 p-3 border rounded-lg border-dashed cursor-pointer transition-colors ${
             dragOver ? "border-primary bg-primary/5" : "hover:border-primary/50"
           }`}
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -268,8 +268,12 @@ export function FileUpload({
           }}
           onClick={() => fileInputRef.current?.click()}
         >
-          {label && <p className="text-xs text-muted-foreground mb-2">{label}</p>}
-          <div className="flex items-center gap-2 w-full">
+          {label && (
+            <p className="w-full min-w-0 text-xs text-muted-foreground">
+              {label}
+            </p>
+          )}
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
             {capture && (
               <Button
                 type="button"
@@ -287,14 +291,15 @@ export function FileUpload({
               variant="outline"
               size="sm"
               className="gap-1.5 shrink-0"
+              onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
               disabled={disabled}
             >
               <Upload className="h-4 w-4" /> Selecionar Arquivo
             </Button>
-            <span className="text-xs text-muted-foreground">
-              {accept.includes("image") ? "Imagens" : "Arquivos"} (máx. 10MB)
-            </span>
           </div>
+          <p className="text-xs text-muted-foreground">
+            {accept.includes("image") ? "Imagens" : "Arquivos"} (máx. 10MB)
+          </p>
         </div>
       )}
     </div>
