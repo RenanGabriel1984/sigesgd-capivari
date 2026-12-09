@@ -136,6 +136,18 @@ describe("R32/D3 — campos editáveis mesmo com valores válidos do OCR", () =>
     expect((screen.getByLabelText(/Valor total do item 1/) as HTMLInputElement).value).toBe("R$ 1.323,50");
   });
 
+
+  it("simplifica o valor durante a edição e restaura a moeda ao sair do campo", () => {
+    renderTable([row()]);
+    const unitValue = screen.getByLabelText(/Valor unitário do item 1/) as HTMLInputElement;
+
+    fireEvent.focus(unitValue);
+    expect(unitValue.value).toBe("52,94");
+
+    fireEvent.blur(unitValue);
+    expect(unitValue.value).toBe("R$ 52,94");
+  });
+
   it("aceita moeda brasileira com prefixo R$ ao corrigir o total", () => {
     const { lastPatch } = renderTable([row()]);
 
