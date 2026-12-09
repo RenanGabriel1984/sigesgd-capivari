@@ -645,7 +645,20 @@ function EntriesPage() {
   };
 
   /** Retoma a conferência existente sem reaplicar o OCR ou perder associações. */
-  const handleResumeNfeConference = () => {
+  const handleResumeNfeConference = (selectedSupplierId?: string) => {
+    // A seleção opcional feita na leitura retomada acompanha a conferência.
+    // Sem seleção explícita, restaura o vínculo automático original do OCR.
+    const match = findSupplierMatch(nfe, supplierList);
+    setNfeSupplierId(
+      selectedSupplierId || (match.found && match.supplierId ? match.supplierId : null),
+    );
+    setNfeSupplierAmbiguity(
+      selectedSupplierId
+        ? null
+        : match.ambiguous
+          ? (match.ambiguityReason ?? SUPPLIER_AMBIGUITY_FALLBACK)
+          : null,
+    );
     setDanfeResumeMode(false);
     setDanfeOpen(false);
     setNfeOpen(true);
