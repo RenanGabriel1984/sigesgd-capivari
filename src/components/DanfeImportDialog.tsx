@@ -72,7 +72,7 @@ export interface DanfeImportDialogProps {
   /** Reabre uma leitura já existente sem limpar OCR, fornecedor ou arquivo. */
   preserveStateOnOpen?: boolean;
   /** Retorna à conferência atual sem reaplicar os dados do OCR. */
-  onResumeConference?: () => void;
+  onResumeConference?: (supplierId?: string) => void;
   /** Arquivo original (PDF/imagen) anexado — salvo pela Entrada, nunca aqui. */
   onFile?: (file: File | null) => void;
 }
@@ -1310,13 +1310,19 @@ export function DanfeImportDialog({
               Fechar
             </Button>
             {onResumeConference ? (
-              <Button type="button" variant="outline" onClick={onResumeConference}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onResumeConference(selectedSupplierId || undefined)}
+              >
                 Voltar à conferência
               </Button>
             ) : null}
-            <Button type="button" onClick={handleImport} disabled={!canImport}>
-              Conferir na Entrada
-            </Button>
+            {!preserveStateOnOpen ? (
+              <Button type="button" onClick={handleImport} disabled={!canImport}>
+                Conferir na Entrada
+              </Button>
+            ) : null}
           </div>
         </div>
       </DialogContent>
