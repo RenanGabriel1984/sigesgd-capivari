@@ -105,7 +105,10 @@ export function NewEntryItemsEditor({
                       <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
                         <Command>
                           <CommandInput placeholder="Buscar por nome, código, marca ou modelo..." />
-                          <CommandList>
+                          <CommandList
+                            className="overscroll-contain touch-pan-y"
+                            onWheelCapture={(event) => event.stopPropagation()}
+                          >
                             <CommandEmpty>Nenhum produto ativo encontrado.</CommandEmpty>
                             <CommandGroup>
                               {products.map((product) => (
