@@ -115,7 +115,7 @@ export function EntryDetailsDialog({ entryId, onClose }: {
                       : "Não informado"}
                   />
                   <DetailField label="Recebida em" value={new Date(entry.receivedAt).toLocaleString("pt-BR")} />
-                  <DetailField label="Data de emissão" value={entry.invoiceDate ? formatIsoDateBrazilian(entry.invoiceDate) : "—"} />
+                  <DetailField label="Data de emissão da NF-e:" value={entry.invoiceDate ? formatIsoDateBrazilian(entry.invoiceDate) : "—"} />
                   <DetailField label="Área padrão da entrada" value={entry.area?.name ?? "Sem área padrão (área definida por item)"} />
                   <DetailField label="Registrada por" value={entry.responsible?.name ?? "—"} />
                   <DetailField label="Criada em" value={entry.createdAt ? new Date(entry.createdAt).toLocaleString("pt-BR") : "—"} />
@@ -133,9 +133,9 @@ export function EntryDetailsDialog({ entryId, onClose }: {
                   <DetailField label="Valor total" value={formatCurrency(entry.totalValue)} />
                   <DetailField label="Fornecedor" value={entry.supplier?.legalName ?? "—"} />
                   <DetailField label="CNPJ" value={entry.supplier?.cnpj ? formatCnpj(entry.supplier.cnpj) : "—"} />
-                  <DetailField label="AF" value={entry.purchaseAuthorizationNumber ?? "—"} />
-                  <DetailField label="Processo administrativo" value={entry.processNumber ?? "—"} />
-                  <DetailField label="Empenho" value={entry.empenhoNumber ?? "—"} />
+                  <DetailField label="AF:" value={entry.purchaseAuthorizationNumber ?? "—"} />
+                  <DetailField label="Processo Administrativo:" value={entry.processNumber ?? "—"} />
+                  <DetailField label="Empenho:" value={entry.empenhoNumber ?? "—"} />
                   <DetailField label="Contrato" value={entry.contractNumber ?? "—"} />
                 </dl>
                 {entry.accessKey ? (
@@ -290,6 +290,9 @@ export function EntryDetailsDialog({ entryId, onClose }: {
                         <p className="font-medium">{item.product?.name ?? "—"}</p>
                         <p className="font-mono">Patrimônio: {unit.patrimonyNumber ?? "—"} · Série: {unit.serialNumber ?? "—"}</p>
                         <p>{unit.manufacturer ?? "—"} {unit.model ?? ""}</p>
+                        <p>Aquisição: {unit.acquisitionDate ?? "—"} · Data de incorporação: {unit.incorporationDate ?? "—"}</p>
+                        <p>Valor aquisição: {unit.acquisitionValue ?? "—"} · Contábil: {unit.accountingValue ?? "—"} · Residual: {unit.residualValue ?? "—"}</p>
+                        <p>Depreciação acumulada: {unit.accumulatedDepreciation ?? "—"} · Valor líquido: {unit.netBookValue ?? "—"}</p>
                         <p>Situação: {PATRIMONY_STATUS_LABELS[(unit.patrimonyStatus ?? "in_stock") as PatrimonyStatus]}</p>
                         {unit.asset?._id ? (
                           <Link className="text-primary underline" to={`/assets/${unit.asset._id}`}>
