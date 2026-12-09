@@ -153,6 +153,11 @@ export function NfeReviewTable({
     const key = fieldKey(index, field);
     return {
       value: editing[key] ?? formatValue(current),
+      onFocus: () =>
+        setEditing((previous) => ({
+          ...previous,
+          [key]: formatDecimalInput(current),
+        })),
       onChange: (event: ChangeEvent<HTMLInputElement>) => {
         const raw = event.target.value;
         setEditing((previous) => ({ ...previous, [key]: raw }));
