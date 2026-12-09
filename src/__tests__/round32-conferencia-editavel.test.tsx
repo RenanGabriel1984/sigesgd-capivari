@@ -132,8 +132,8 @@ describe("R32/D3 — campos editáveis mesmo com valores válidos do OCR", () =>
   it("exibe valor unitário e total com símbolo, separador de milhar e duas casas decimais", () => {
     renderTable([row()]);
 
-    expect(screen.getByLabelText(/Valor unitário do item 1/)).toHaveValue("R$ 52,94");
-    expect(screen.getByLabelText(/Valor total do item 1/)).toHaveValue("R$ 1.323,50");
+    expect((screen.getByLabelText(/Valor unitário do item 1/) as HTMLInputElement).value).toBe("R$ 52,94");
+    expect((screen.getByLabelText(/Valor total do item 1/) as HTMLInputElement).value).toBe("R$ 1.323,50");
   });
 
   it("aceita moeda brasileira com prefixo R$ ao corrigir o total", () => {
