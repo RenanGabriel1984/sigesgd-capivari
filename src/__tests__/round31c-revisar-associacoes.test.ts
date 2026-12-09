@@ -78,15 +78,17 @@ describe("R31.9 A — comando único de avanço", () => {
     expect(ENTRIES).not.toContain("onContinue=");
   });
 
-  it("rodapé da conferência tem exatamente Cancelar + Avançar para resumo", () => {
+  it("rodapé mantém Cancelar + Avançar e oferece retorno condicional à leitura da DANFE", () => {
     const footerStart = ENTRIES.indexOf('<DialogFooter className="gap-2 sm:gap-3">');
     const footerEnd = ENTRIES.indexOf("</DialogFooter>", footerStart);
     expect(footerStart).toBeGreaterThan(-1);
     const footer = ENTRIES.slice(footerStart, footerEnd);
-    expect((footer.match(/type="button"/g) ?? []).length).toBe(2);
+    expect((footer.match(/type="button"/g) ?? []).length).toBe(3);
     expect(footer).toContain("onClick={cancelNfeConference}");
     expect(footer).toContain("onClick={handleAdvanceToSummary}");
     expect(footer).toContain("Avançar para resumo");
+    expect(footer).toContain('sourceLabel === "DANFE/OCR" && !nfeDraft');
+    expect(footer).toContain("Voltar à leitura da DANFE");
     expect(footer).not.toContain("Confirmar entrada");
   });
 

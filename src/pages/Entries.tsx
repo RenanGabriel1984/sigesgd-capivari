@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
-import { Copy, Plus } from "lucide-react";
+import { ArrowLeft, Copy, Plus } from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
 import { AppShell } from "@/components/AppShell";
@@ -304,6 +304,8 @@ function EntriesPage() {
   const [newEntryOpen, setNewEntryOpen] = useState(false);
   const [xmlOpen, setXmlOpen] = useState(false);
   const [danfeOpen, setDanfeOpen] = useState(false);
+  // Retorno DANFE ↔ conferência: mantém OCR, fornecedor e PDF original em memória.
+  const [danfeResumeMode, setDanfeResumeMode] = useState(false);
   const [nfeOpen, setNfeOpen] = useState(false);
   const [supplierOpen, setSupplierOpen] = useState(false);
   const xmlInputRef = useRef<HTMLInputElement>(null);
@@ -492,6 +494,7 @@ function EntriesPage() {
   };
 
   const handleDanfeImport = (result: DanfeImportResult) => {
+    setDanfeResumeMode(false);
     const parsedNfe: NfeData = {
       accessKey: digitsOnly(result.accessKey ?? ""),
       number: result.nfeNumber ?? "",
@@ -632,6 +635,34 @@ function EntriesPage() {
 
   /** Volta do resumo para a conferência — estado preservado integralmente. */
   const handleBackToProducts = () => setNfeStep("products");
+
+  /** Retorna à leitura OCR anterior sem descartar a conferência atual. */
+  const handleBackToDanfeReview = () => {
+    if (sourceLabel !== "DANFE/OCR" || nfeDraft) return;
+    setDanfeResumeMode(true);
+    setNfeOpen(false);
+    setDanfeOpen(true);
+  };
+
+  /** Retoma a conferência existente sem reaplicar o OCR ou perder associações. */
+  const handleResumeNfeConference = (selectedSupplierId?: string) => {
+    // A seleção opcional feita na leitura retomada acompanha a conferência.
+    // Sem seleção explícita, restaura o vínculo automático original do OCR.
+    const match = findSupplierMatch(nfe, supplierList);
+    setNfeSupplierId(
+      selectedSupplierId || (match.found && match.supplierId ? match.supplierId : null),
+    );
+    setNfeSupplierAmbiguity(
+      selectedSupplierId
+        ? null
+        : match.ambiguous
+          ? (match.ambiguityReason ?? SUPPLIER_AMBIGUITY_FALLBACK)
+          : null,
+    );
+    setDanfeResumeMode(false);
+    setDanfeOpen(false);
+    setNfeOpen(true);
+  };
 
   /** Saída intencional da operação (única ação que fecha a conferência). */
   const cancelNfeConference = () => {
@@ -1541,7 +1572,12 @@ function EntriesPage() {
       {/* ── Leitura de DANFE/PDF/imagem ── */}
       <DanfeImportDialog
         open={danfeOpen}
-        onClose={() => setDanfeOpen(false)}
+        onClose={() => {
+          setDanfeResumeMode(false);
+          setDanfeOpen(false);
+        }}
+        preserveStateOnOpen={danfeResumeMode}
+        onResumeConference={danfeResumeMode ? handleResumeNfeConference : undefined}
         suppliers={supplierList}
         onImport={handleDanfeImport}
         onFile={setDanfeFile}
@@ -1921,6 +1957,16 @@ function EntriesPage() {
             </div>
 
             <DialogFooter className="gap-2 sm:gap-3">
+              {sourceLabel === "DANFE/OCR" && !nfeDraft ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleBackToDanfeReview}
+                >
+                  <ArrowLeft className="mr-1 h-4 w-4" />
+                  Voltar à leitura da DANFE
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"

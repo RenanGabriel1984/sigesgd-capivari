@@ -69,6 +69,10 @@ export interface DanfeImportDialogProps {
     cnpj?: string | null;
   }>;
   onImport: (result: DanfeImportResult) => void;
+  /** Reabre uma leitura já existente sem limpar OCR, fornecedor ou arquivo. */
+  preserveStateOnOpen?: boolean;
+  /** Retorna à conferência atual sem reaplicar os dados do OCR. */
+  onResumeConference?: (supplierId?: string) => void;
   /** Arquivo original (PDF/imagen) anexado — salvo pela Entrada, nunca aqui. */
   onFile?: (file: File | null) => void;
 }
@@ -811,6 +815,8 @@ export function DanfeImportDialog({
   onClose,
   suppliers,
   onImport,
+  preserveStateOnOpen = false,
+  onResumeConference,
   onFile,
 }: DanfeImportDialogProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -836,19 +842,20 @@ export function DanfeImportDialog({
   const keyValid = validateAccessKey44(parsed.accessKey ?? "");
 
   useEffect(() => {
-    if (!open) {
+    if (!open) return;
+    // Ao voltar da conferência para a leitura, preserve o resultado do OCR,
+    // fornecedor selecionado, diagnóstico e arquivo original já anexado.
+    if (!preserveStateOnOpen) {
+      setSelectedSupplierId("");
+      setShowReview(false);
+      setParsed(EMPTY_PARSED);
+      setFileName("");
+      setStatus("");
+      setReading(false);
+      setError("");
       setDiagnostic(null);
-      return;
+      onFile?.(null);
     }
-    setSelectedSupplierId("");
-    setShowReview(false);
-    setParsed(EMPTY_PARSED);
-    setFileName("");
-    setStatus("");
-    setReading(false);
-    setError("");
-    setDiagnostic(null);
-    onFile?.(null);
 
     // Câmera do aparelho: reavaliada a cada abertura e quando o viewport muda
     // (celular deitado/em pé, rotação).
@@ -863,7 +870,7 @@ export function DanfeImportDialog({
       mediaQuery?.removeEventListener("change", refreshCamera);
       window.removeEventListener("orientationchange", refreshCamera);
     };
-  }, [open]);
+  }, [open, preserveStateOnOpen]);
 
   const startRead = async (file: File) => {
     setReading(true);
@@ -1292,13 +1299,30 @@ export function DanfeImportDialog({
         </div>
 
         <div className="min-w-0 max-w-full shrink-0 overflow-x-hidden border-t bg-background px-5 py-3 sm:px-6">
+          {onResumeConference ? (
+            <p className="mb-2 text-xs text-muted-foreground">
+              Para continuar exatamente de onde parou, volte à conferência atual.
+              “Conferir na Entrada” reaplica esta leitura e reinicia a conferência.
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>
               Fechar
             </Button>
-            <Button type="button" onClick={handleImport} disabled={!canImport}>
-              Conferir na Entrada
-            </Button>
+            {onResumeConference ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onResumeConference(selectedSupplierId || undefined)}
+              >
+                Voltar à conferência
+              </Button>
+            ) : null}
+            {!preserveStateOnOpen ? (
+              <Button type="button" onClick={handleImport} disabled={!canImport}>
+                Conferir na Entrada
+              </Button>
+            ) : null}
           </div>
         </div>
       </DialogContent>
