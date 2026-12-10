@@ -174,8 +174,11 @@ function DuplicateInvoiceNotice({
       className="rounded-md border-2 border-red-500 border-l-4 border-l-red-700 bg-red-50 p-4 text-sm text-red-950 shadow-sm"
     >
       <div className="space-y-1">
-        <p className="text-base font-bold text-red-800">
-          ATENÇÃO: esta nota fiscal já consta no SIGESGD.
+        <p className="text-base font-extrabold uppercase tracking-wide text-red-800">
+          ATENÇÃO
+        </p>
+        <p className="font-semibold">
+          Esta nota fiscal já consta no SIGESGD.
         </p>
         <p>
           Registro encontrado:{" "}
