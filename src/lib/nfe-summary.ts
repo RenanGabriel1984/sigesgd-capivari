@@ -123,6 +123,78 @@ export interface NfeSummaryItem {
   supplierLot?: string;
 }
 
+
+/** Destinos por item exibidos no resumo, agrupados quando coincidem. */
+export interface NfeSummaryDestinationGroup {
+  itemNumbers: number[];
+  areaName: string;
+  locationName: string;
+}
+
+/** Estado do destino geral e distribuição efetiva informada nas linhas. */
+export interface NfeDestinationOverview {
+  materialTypeLabel: string;
+  defaultAreaLabel: string;
+  itemDestinations: NfeSummaryDestinationGroup[];
+}
+
+/**
+ * Monta a apresentação do destino sem confundir:
+ * - null: área padrão ainda não escolhida;
+ * - "": escolha explícita por estoque geral;
+ * - ID: área padrão selecionada.
+ *
+ * Os destinos definidos individualmente nas linhas permanecem visíveis,
+ * mesmo quando a área padrão da entrada ainda será escolhida na confirmação.
+ */
+export function buildNfeDestinationOverview(input: {
+  materialType?: string | null;
+  defaultAreaId: string | null;
+  areas?: ReadonlyArray<{ _id: string; name: string }>;
+  items: ReadonlyArray<
+    Pick<NfeSummaryItem, "lineNumber" | "areaName" | "locationName">
+  >;
+}): NfeDestinationOverview {
+  const materialTypeLabel =
+    input.materialType?.trim() ||
+    "Ainda não escolhido — será solicitado na confirmação";
+
+  let defaultAreaLabel: string;
+  if (input.defaultAreaId === null) {
+    defaultAreaLabel = "Ainda não escolhida — será solicitada na confirmação";
+  } else if (input.defaultAreaId.trim() === "") {
+    defaultAreaLabel = "Sem área (estoque geral)";
+  } else {
+    defaultAreaLabel =
+      (input.areas ?? []).find(
+        (area) => area._id === input.defaultAreaId,
+      )?.name ?? "Área selecionada não encontrada";
+  }
+
+  const groups = new Map<string, NfeSummaryDestinationGroup>();
+  for (const item of input.items) {
+    const areaName = item.areaName?.trim() || "Área não definida";
+    const locationName = item.locationName?.trim() || "Sem local específico";
+    const key = JSON.stringify([areaName, locationName]);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.itemNumbers.push(item.lineNumber);
+    } else {
+      groups.set(key, {
+        itemNumbers: [item.lineNumber],
+        areaName,
+        locationName,
+      });
+    }
+  }
+
+  return {
+    materialTypeLabel,
+    defaultAreaLabel,
+    itemDestinations: [...groups.values()],
+  };
+}
+
 export interface NfeEntrySummaryData {
   number: string;
   series: string;
