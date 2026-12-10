@@ -52,6 +52,7 @@ const ocrState = vi.hoisted(() => ({
   terminateCalls: 0,
   shouldFail: false,
   text: "",
+  responses: [] as string[],
   lastRecognizeText: "",
 }));
 
@@ -64,8 +65,10 @@ vi.mock("tesseract.js", () => ({
         if (ocrState.shouldFail) {
           throw new Error("OCR indisponível no ambiente de teste");
         }
-        ocrState.lastRecognizeText = ocrState.text;
-        return { data: { text: ocrState.text } };
+        const recognizedText =
+          ocrState.responses.length > 0 ? ocrState.responses.shift()! : ocrState.text;
+        ocrState.lastRecognizeText = recognizedText;
+        return { data: { text: recognizedText } };
       }),
       terminate: vi.fn(async () => {
         ocrState.terminateCalls += 1;
@@ -106,6 +109,8 @@ beforeAll(() => {
     })),
     putImageData: vi.fn(),
     imageSmoothingEnabled: true,
+    translate: vi.fn(),
+    rotate: vi.fn(),
   };
   (HTMLCanvasElement.prototype as any).getContext = vi.fn(() => context);
 });
@@ -116,6 +121,7 @@ afterEach(() => {
   ocrState.terminateCalls = 0;
   ocrState.shouldFail = false;
   ocrState.text = OCR_TEXT;
+  ocrState.responses = [];
   ocrState.lastRecognizeText = "";
 });
 
@@ -165,6 +171,28 @@ describe("readDanfeFile — caminho real de imagem (PNG sintética)", () => {
     // Valores não reconhecidos não são preenchidos.
     expect(parsed.accessKey).toBeUndefined();
     expect(parsed.totalValue).toBeUndefined();
+  });
+
+  it("seleciona 90° quando a leitura original é parcial e usa a orientação vencedora", async () => {
+    // A leitura 0° reconhece apenas um fragmento. A de 90° reconhece o item;
+    // 180° e 270° continuam parciais. As leituras regionais usam o texto padrão.
+    ocrState.text = OCR_TEXT_PARCIAL;
+    ocrState.responses = [OCR_TEXT_PARCIAL, OCR_TEXT, OCR_TEXT_PARCIAL, OCR_TEXT_PARCIAL];
+    const file = new File([PNG_BYTES], "danfe-girada.png", { type: "image/png" });
+
+    const { parsed, diagnostic } = await readDanfeFile(file, () => {});
+
+    const orientacao = diagnostic.etapas.orientacao?.paginas[0];
+    expect(orientacao?.rotacaoSelecionadaGraus).toBe(90);
+    expect(orientacao?.tentativas.map((item) => item.rotacaoGraus)).toEqual([0, 90, 180, 270]);
+    expect(orientacao?.tentativas[1].pontuacao).toBeGreaterThan(
+      orientacao?.tentativas[0].pontuacao ?? 0,
+    );
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0].description).toContain("KIT TESTE FICTICIO");
+    // Uma única instância do worker atende as quatro orientações e os recortes.
+    expect(ocrState.createWorkerCalls).toBe(1);
+    expect(ocrState.terminateCalls).toBe(1);
   });
 
   it("falha do OCR (recognize rejeita) preserva diagnóstico e finaliza o worker (terminate)", async () => {
