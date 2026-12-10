@@ -71,7 +71,6 @@ import { validateAccessKey44 } from "@/lib/danfe-ocr";
 import {
   buildEntryDraftFromNfe,
   canContinueNfeReview,
-  findDuplicateEntry,
   findSupplierMatch,
   parseNfeXml,
   reconcileNfeReviewMatches,
@@ -142,6 +141,67 @@ function todayAsInputDate(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+type DuplicateEntryPreview = {
+  _id: string;
+  entryNumber: string;
+  status: string;
+  invoiceNumber?: string | null;
+  series?: string | null;
+  receivedAt: number;
+  totalValue?: number | null;
+  supplierName?: string | null;
+};
+
+function DuplicateInvoiceNotice({
+  duplicate,
+  onOpen,
+}: {
+  duplicate: DuplicateEntryPreview;
+  onOpen: () => void;
+}) {
+  const statusLabel =
+    duplicate.status === "draft"
+      ? "Rascunho — ainda não alterou o estoque"
+      : duplicate.status === "confirmed"
+        ? "Confirmada — estoque já atualizado"
+        : duplicate.status;
+
+  return (
+    <div
+      role="alert"
+      className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+    >
+      <div className="space-y-1">
+        <p className="font-semibold">
+          Esta nota fiscal já consta no SIGESGD.
+        </p>
+        <p>
+          Registro encontrado:{" "}
+          <span className="font-mono font-semibold">{duplicate.entryNumber}</span>
+          {duplicate.invoiceNumber
+            ? ` · NF ${duplicate.invoiceNumber}${duplicate.series ? ` / série ${duplicate.series}` : ""}`
+            : ""}
+        </p>
+        <p className="text-xs">{statusLabel}</p>
+        {duplicate.supplierName ? (
+          <p className="text-xs">Fornecedor: {duplicate.supplierName}</p>
+        ) : null}
+        {duplicate.totalValue != null ? (
+          <p className="text-xs">Valor registrado: {formatCurrency(duplicate.totalValue)}</p>
+        ) : null}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs">
+          Não crie outra entrada. Consulte o registro existente antes de continuar.
+        </p>
+        <Button type="button" size="sm" variant="outline" onClick={onOpen}>
+          Abrir entrada existente
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 type ManualEntryItem = {
