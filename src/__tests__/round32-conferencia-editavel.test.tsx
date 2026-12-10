@@ -118,7 +118,7 @@ describe("R32/D3 — campos editáveis mesmo com valores válidos do OCR", () =>
       /Código do fornecedor do item 1/,
       /Descrição do item 1/,
       /Quantidade do item 1/,
-      /Unidade do item 1/,
+      /Unidade da NF-e do item 1/,
       /Valor unitário do item 1/,
       /Valor total do item 1/,
     ]) {
@@ -198,7 +198,7 @@ describe("R32/D3 — campos editáveis mesmo com valores válidos do OCR", () =>
   it("corrigir a unidade de medida é permitido", () => {
     const { lastPatch } = renderTable([row()]);
 
-    fireEvent.change(screen.getByLabelText(/Unidade do item 1/), {
+    fireEvent.change(screen.getByLabelText(/Unidade da NF-e do item 1/), {
       target: { value: "cx" },
     });
 
