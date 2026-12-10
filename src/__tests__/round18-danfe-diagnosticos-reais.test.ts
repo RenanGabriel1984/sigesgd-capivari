@@ -391,6 +391,6 @@ describe("R18 §9 — nenhuma mutation nesta rodada", () => {
     expect(PARSER).not.toContain("useMutation");
     expect(PARSER).not.toContain("ctx.db.");
     expect(DIALOG).not.toContain("useMutation");
-    expect(DIALOG).toContain("Conferir na Entrada");
+    expect(DIALOG).toContain("Avançar para a entrada");
   });
 });
