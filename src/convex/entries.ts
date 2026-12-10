@@ -153,6 +153,51 @@ export const list = query({
   },
 });
 
+/**
+ * Prévia de duplicidade para os formulários de entrada.
+ *
+ * É somente leitura e reutiliza exatamente a mesma consulta/regra de
+ * entries.create e entries.confirm. A interface usa o retorno para avisar e
+ * abrir o registro existente; a garantia definitiva continua nas mutations.
+ */
+export const checkDuplicate = query({
+  args: {
+    accessKey: v.optional(v.string()),
+    invoiceNumber: v.optional(v.string()),
+    series: v.optional(v.string()),
+    supplierId: v.optional(v.id("suppliers")),
+  },
+  handler: async (ctx, args) => {
+    await requireUser(ctx);
+
+    const accessKey = normalizeAccessKey(args.accessKey);
+    if (!accessKey && !normalizeInvoiceNumber(args.invoiceNumber)) return null;
+
+    const existing = await findExistingInvoice(ctx, {
+      accessKey: accessKey || undefined,
+      invoiceNumber: args.invoiceNumber,
+      series: args.series,
+      supplierId: args.supplierId,
+    });
+    if (!existing) return null;
+
+    const supplier: { legalName?: string } | null = existing.supplierId
+      ? (await ctx.db.get(existing.supplierId)) as { legalName?: string }
+      : null;
+
+    return {
+      _id: existing._id,
+      entryNumber: existing.entryNumber,
+      status: existing.status,
+      invoiceNumber: existing.invoiceNumber ?? null,
+      series: existing.series ?? null,
+      receivedAt: existing.receivedAt,
+      totalValue: existing.totalValue ?? null,
+      supplierName: supplier?.legalName ?? null,
+    };
+  },
+});
+
 export const get = query({
   args: { entryId: v.id("entries") },
   handler: async (ctx, args) => {
