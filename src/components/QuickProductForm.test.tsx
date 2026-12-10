@@ -29,6 +29,13 @@ describe("QuickProductForm.tsx — rendering do cadastro rápido", () => {
     expect(FORM).toContain("Selecione a categoria");
   });
 
+  it("selecionar Criar categoria abre o formulário sem gravar o valor temporário no produto", () => {
+    expect(FORM).toContain('if (value === "__new__") {');
+    expect(FORM).toContain("onCategoryOpenChange(true);");
+    expect(FORM).toContain("return;");
+    expect(FORM).toContain("onFormChange({ categoryId: value === \"none\" ? \"\" : value });");
+  });
+
   it("unidade já vem pré-selecionada pelo prefill para unidades mapeadas", () => {
     expect(FORM).toContain('<SelectItem value="pc">Peça (pc)</SelectItem>');
   });
