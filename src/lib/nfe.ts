@@ -298,7 +298,7 @@ const NF_UNIT_MAP: Record<string, string> = {
   AMP: "amp",
   // Comprimento, área e volume.
   M: "m", METRO: "m", METROS: "m", MT: "m",
-  M2: "m2", M²: "m2", M3: "m3", M³: "m3",
+  M2: "m2", "M²": "m2", M3: "m3", "M³": "m3",
   CM: "cm", MM: "mm",
   L: "l", LT: "l", LITRO: "l", LITROS: "l", ML: "ml",
   // Massa.
