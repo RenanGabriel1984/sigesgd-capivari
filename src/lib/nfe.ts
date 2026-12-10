@@ -283,16 +283,30 @@ export const parseNum = (raw: string | number | undefined | null): number | unde
 // ─── Unidades ────────────────────────────────────────────────────────────────
 
 const NF_UNIT_MAP: Record<string, string> = {
-  UN: "un", UND: "un", UNID: "un", UNIDADE: "un", UNI: "un",
-  PC: "pc", PÇ: "pc", PEC: "pc", PECA: "pc",
-  CX: "cx", CAIXA: "cx",
-  M: "m", METRO: "m", MT: "m",
-  RL: "rl", ROLO: "rl",
-  PCT: "pct", PACOTE: "pct",
-  PO: "po", POTE: "po",
+  // Unidades de contagem mais comuns em DANFEs.
+  UN: "un", UND: "un", UNID: "un", UNIDADE: "un", UNIDADES: "un", UNI: "un",
+  PC: "pc", PÇ: "pc", PEC: "pc", PECA: "pc", PEÇ: "pc", PECAS: "pc",
+  CX: "cx", CAIXA: "cx", CAIXAS: "cx",
   KIT: "kt",
-  L: "l", LITRO: "l", LITROS: "l",
-  KG: "kg", GR: "g", G: "g", MG: "mg",
+  PAR: "par", DZ: "dz", JG: "jg",
+  PCT: "pct", PACOTE: "pct",
+  FD: "fd", FARDO: "fd",
+  RL: "rl", ROLO: "rl", ROLOS: "rl",
+  PO: "po", POT: "po", POTE: "po",
+  TB: "tb", TUBO: "tb", SC: "sc", SACO: "sc",
+  BB: "bb", BOMBONA: "bb", GL: "gl", GALAO: "gl",
+  AMP: "amp",
+  // Comprimento, área e volume.
+  M: "m", METRO: "m", METROS: "m", MT: "m",
+  M2: "m2", M²: "m2", M3: "m3", M³: "m3",
+  CM: "cm", MM: "mm",
+  L: "l", LT: "l", LITRO: "l", LITROS: "l", ML: "ml",
+  // Massa.
+  KG: "kg", KGS: "kg", GR: "g", G: "g", MG: "mg",
+  // Unidades técnicas/serviços que aparecem em documentos fiscais.
+  KWH: "kwh", MWH: "mwh", MES: "mes", TON: "ton", T: "t",
+  HR: "hr", MIN: "min", DIA: "dia", VERBA: "verba", SERV: "serv",
+  PT: "pt", FR: "fr", GF: "gf", LA: "la",
 };
 
 /**
