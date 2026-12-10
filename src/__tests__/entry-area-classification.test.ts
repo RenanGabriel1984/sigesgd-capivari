@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { resolveEntryItemAreaId } from "../lib/entry-area-classification";
 import { buildEntryDraftFromNfe } from "../lib/nfe";
-import { buildNfeEntrySummary } from "../lib/nfe-summary";
+import { buildNfeDestinationOverview, buildNfeEntrySummary } from "../lib/nfe-summary";
 
 const root = resolve(__dirname, "..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
@@ -43,6 +43,73 @@ describe("classificação de área por item na entrada", () => {
     );
 
     expect(draft.items[0].areaId).toBe("stockAreas:impressoras");
+  });
+
+  it("distingue área padrão não escolhida de escolha explícita por estoque geral", () => {
+    const common = {
+      materialType: null,
+      areas: [{ _id: "stockAreas:ti", name: "TI Geral" }],
+      items: [
+        {
+          lineNumber: 1,
+          areaName: "TI Geral",
+          locationName: "Armário TI 02",
+        },
+      ],
+    };
+
+    const pending = buildNfeDestinationOverview({
+      ...common,
+      defaultAreaId: null,
+    });
+    expect(pending.materialTypeLabel).toBe(
+      "Ainda não escolhido — será solicitado na confirmação",
+    );
+    expect(pending.defaultAreaLabel).toBe(
+      "Ainda não escolhida — será solicitada na confirmação",
+    );
+    expect(pending.itemDestinations).toEqual([
+      {
+        itemNumbers: [1],
+        areaName: "TI Geral",
+        locationName: "Armário TI 02",
+      },
+    ]);
+
+    const explicitlyGeneral = buildNfeDestinationOverview({
+      ...common,
+      defaultAreaId: "",
+    });
+    expect(explicitlyGeneral.defaultAreaLabel).toBe(
+      "Sem área (estoque geral)",
+    );
+  });
+
+  it("agrupa somente itens com a mesma área e o mesmo local", () => {
+    const overview = buildNfeDestinationOverview({
+      materialType: "Material de consumo",
+      defaultAreaId: "stockAreas:ti",
+      areas: [{ _id: "stockAreas:ti", name: "TI Geral" }],
+      items: [
+        { lineNumber: 1, areaName: "TI Geral", locationName: "Armário TI 02" },
+        { lineNumber: 2, areaName: "TI Geral", locationName: "Armário TI 02" },
+        { lineNumber: 3, areaName: "Impressoras", locationName: "Armário TI 01" },
+      ],
+    });
+
+    expect(overview.defaultAreaLabel).toBe("TI Geral");
+    expect(overview.itemDestinations).toEqual([
+      {
+        itemNumbers: [1, 2],
+        areaName: "TI Geral",
+        locationName: "Armário TI 02",
+      },
+      {
+        itemNumbers: [3],
+        areaName: "Impressoras",
+        locationName: "Armário TI 01",
+      },
+    ]);
   });
 
   it("mostra a área específica do item e a área padrão no resumo da NF-e", () => {

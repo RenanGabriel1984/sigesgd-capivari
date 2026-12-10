@@ -89,6 +89,7 @@ import {
   type QuickProductFormState,
 } from "@/lib/quickProduct";
 import {
+  buildNfeDestinationOverview,
   buildNfeEntrySummary,
   evaluateNfeAdvance,
   type NfeEntryStep,
@@ -510,6 +511,17 @@ function EntriesPage() {
     afNumber: nfeAfNumber,
     processNumber: nfeProcessNumber,
     empenhoNumber: nfeEmpenhoNumber,
+  });
+
+  // O resumo distingue a área padrão ainda pendente dos destinos já definidos
+  // individualmente nas linhas da NF-e. O cabeçalho não mascara esses destinos.
+  const nfeDestinationOverview = buildNfeDestinationOverview({
+    materialType: nfeDestination.materialType
+      ? MATERIAL_TYPE_LABELS[nfeDestination.materialType]
+      : null,
+    defaultAreaId: nfeDestination.areaId,
+    areas: (areas ?? []).map((area) => ({ _id: area._id, name: area.name })),
+    items: nfeSummary.items,
   });
 
   const resetCreateForm = useCallback(() => {
@@ -1792,18 +1804,43 @@ function EntriesPage() {
                     </Button>
                   </div>
                 ) : null}
-                <div className="mb-3 rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-                  Destino da entrada:{" "}
-                  <span className="font-medium text-foreground">
-                    {nfeDestination.materialType
-                      ? MATERIAL_TYPE_LABELS[nfeDestination.materialType]
-                      : "ainda não escolhido"}
-                  </span>
-                  {" · "}
-                  <span className="font-medium text-foreground">
-                    {(areas ?? []).find((area) => area._id === nfeDestination.areaId)?.name ??
-                      "Sem área (estoque geral)"}
-                  </span>
+                <div
+                  className="mb-3 rounded-md border bg-muted/30 px-3 py-3 text-xs text-muted-foreground space-y-2"
+                  aria-label="Distribuição e destino da entrada"
+                >
+                  <div>
+                    <span className="font-medium text-foreground">Tipo de material: </span>
+                    {nfeDestinationOverview.materialTypeLabel}
+                  </div>
+                  <div>
+                    <span className="font-medium text-foreground">
+                      Área padrão para itens sem área específica:{" "}
+                    </span>
+                    {nfeDestinationOverview.defaultAreaLabel}
+                  </div>
+                  <div className="space-y-1">
+                    <p className="font-medium text-foreground">
+                      Destinos já informados nos itens:
+                    </p>
+                    {nfeDestinationOverview.itemDestinations.length > 0 ? (
+                      <ul className="list-disc pl-5 space-y-1">
+                        {nfeDestinationOverview.itemDestinations.map((destination) => (
+                          <li key={`${destination.areaName}|${destination.locationName}`}>
+                            Item(ns) {destination.itemNumbers.join(", ")}:{" "}
+                            <span className="font-medium text-foreground">
+                              {destination.areaName} · {destination.locationName}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p>Nenhum destino individual informado nos itens.</p>
+                    )}
+                  </div>
+                  <p className="text-[11px]">
+                    A área padrão só será aplicada aos itens que não tiverem uma área própria.
+                    Os destinos individuais acima serão preservados.
+                  </p>
                 </div>
                 <NfeEntrySummary
                   summary={nfeSummary}
