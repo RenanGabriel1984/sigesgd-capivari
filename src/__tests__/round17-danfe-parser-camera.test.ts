@@ -166,6 +166,18 @@ describe("R17 §A/§B — extração dos campos com rótulo e valor separados", 
     expect(outro.afNumber).toBe("2223/2026");
   });
 
+  it("identifica a AF quando a DANFE usa o rótulo por extenso", () => {
+    const porExtenso = parseDanfeText(
+      "DADOS ADICIONAIS\\nAUTORIZAÇÃO DE FORNECIMENTO Nº 2224/2026",
+    );
+    expect(porExtenso.afNumber).toBe("2224/2026");
+
+    const semAcentos = parseDanfeText(
+      "INFORMAÇÕES COMPLEMENTARES\\nAUTORIZACAO DE FORNECIMENTO: 2225/2026",
+    );
+    expect(semAcentos.afNumber).toBe("2225/2026");
+  });
+
   it("o contador reflete a leitura real (9 de 10; só o expedidor não existe na DANFE)", () => {
     const summary = danfeFieldSummary(parsed);
     expect(summary.total).toBe(10);
