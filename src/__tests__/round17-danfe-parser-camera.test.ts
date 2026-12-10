@@ -387,7 +387,7 @@ describe("R17 §D — câmera do aparelho restaurada no mobile", () => {
   it("OCR/câmera não cria nada: a entrada continua exigindo confirmação humana", () => {
     expect(DIALOG).not.toContain("useMutation");
     expect(DIALOG).not.toContain("api.entries");
-    expect(DIALOG).toContain("Conferir na Entrada");
+    expect(DIALOG).toContain("Avançar para a entrada");
     expect(DIALOG).toContain("nada é criado sem a sua confirmação");
     expect(ENTRIES).toContain("handleDanfeImport");
     expect(ENTRIES).toContain("setNfeOpen(true)");
