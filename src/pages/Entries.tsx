@@ -171,11 +171,11 @@ function DuplicateInvoiceNotice({
   return (
     <div
       role="alert"
-      className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+      className="rounded-md border-2 border-red-500 border-l-4 border-l-red-700 bg-red-50 p-4 text-sm text-red-950 shadow-sm"
     >
       <div className="space-y-1">
-        <p className="font-semibold">
-          Esta nota fiscal já consta no SIGESGD.
+        <p className="text-base font-bold text-red-800">
+          ATENÇÃO: esta nota fiscal já consta no SIGESGD.
         </p>
         <p>
           Registro encontrado:{" "}
@@ -184,7 +184,7 @@ function DuplicateInvoiceNotice({
             ? ` · NF ${duplicate.invoiceNumber}${duplicate.series ? ` / série ${duplicate.series}` : ""}`
             : ""}
         </p>
-        <p className="text-xs">{statusLabel}</p>
+        <p className="text-xs font-semibold text-red-800">{statusLabel}</p>
         {duplicate.supplierName ? (
           <p className="text-xs">Fornecedor: {duplicate.supplierName}</p>
         ) : null}
@@ -193,7 +193,7 @@ function DuplicateInvoiceNotice({
         ) : null}
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs">
+        <p className="text-xs font-semibold text-red-800">
           Não crie outra entrada. Consulte o registro existente antes de continuar.
         </p>
         <Button type="button" size="sm" variant="outline" onClick={onOpen}>
