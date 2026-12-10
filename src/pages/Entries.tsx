@@ -674,6 +674,21 @@ function EntriesPage() {
    * estado). Nenhuma mutação de produto, categoria, entrada ou estoque.
    */
   const handleAdvanceToSummary = () => {
+    // A conferência não pode avançar enquanto a consulta de duplicidade está
+    // pendente, nem quando já foi encontrada uma entrada para esta NF-e.
+    if (nfeDuplicateCheckEnabled) {
+      if (nfeDuplicate === undefined) {
+        toast.info("Aguarde a verificação de duplicidade desta nota fiscal.");
+        return;
+      }
+      if (nfeDuplicate) {
+        toast.error(
+          `Esta nota já consta no SIGESGD na entrada ${nfeDuplicate.entryNumber}. Consulte o aviso antes de continuar.`,
+        );
+        return;
+      }
+    }
+
     const outcome = evaluateNfeAdvance(nfeItems);
     if (!outcome.ok) {
       toast.error(outcome.message);
@@ -1740,9 +1755,19 @@ function EntriesPage() {
                 onOpen={() => setDetailsEntryId(String(nfeDuplicate._id))}
               />
             ) : nfeDuplicateCheckEnabled && nfeDuplicate === undefined ? (
-              <p className="text-xs text-muted-foreground" role="status">
-                Verificando se esta nota já existe no SIGESGD…
-              </p>
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-md border-2 border-red-500 border-l-4 border-l-red-700 bg-red-50 p-3 text-sm text-red-950"
+              >
+                <p className="font-bold uppercase tracking-wide text-red-800">
+                  Verificação de duplicidade em andamento
+                </p>
+                <p className="mt-1 text-xs font-medium text-red-800">
+                  Aguarde a conferência desta nota fiscal. O sistema verificará se ela já está
+                  registrada antes de liberar o avanço.
+                </p>
+              </div>
             ) : null}
             {nfeStep === "summary" ? (
               <>
@@ -2117,8 +2142,19 @@ function EntriesPage() {
               >
                 Cancelar
               </Button>
-              <Button type="button" onClick={handleAdvanceToSummary}>
-                Avançar para resumo
+              <Button
+                type="button"
+                onClick={handleAdvanceToSummary}
+                disabled={
+                  nfeDuplicateCheckEnabled &&
+                  (nfeDuplicate === undefined || nfeDuplicate !== null)
+                }
+              >
+                {nfeDuplicateCheckEnabled && nfeDuplicate === undefined
+                  ? "Verificando nota…"
+                  : nfeDuplicate
+                    ? "Nota já cadastrada"
+                    : "Avançar para resumo"}
               </Button>
             </DialogFooter>
               </>
