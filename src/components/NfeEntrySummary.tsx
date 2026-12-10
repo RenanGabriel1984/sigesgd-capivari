@@ -127,7 +127,7 @@ export function NfeEntrySummary({
             </h4>
             <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {summary.afNumber ? (
-                <SummaryField label="Número da AF" value={summary.afNumber} mono />
+                <SummaryField label="Autorização de Fornecimento (AF)" value={summary.afNumber} mono />
               ) : null}
               {summary.processNumber ? (
                 <SummaryField

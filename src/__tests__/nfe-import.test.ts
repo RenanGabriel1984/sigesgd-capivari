@@ -168,6 +168,9 @@ describe("mapNfeUnit — preservação de unidades", () => {
     expect(mapNfeUnit("CX")).toBe("cx");
     expect(mapNfeUnit("KIT")).toBe("kt");
     expect(mapNfeUnit("PCT")).toBe("pct");
+    expect(mapNfeUnit("POT")).toBe("po");
+    expect(mapNfeUnit("PAR")).toBe("par");
+    expect(mapNfeUnit("M²")).toBe("m2");
   });
 
   it("unidade desconhecida cai em 'outro' e é sinalizada para preservação na especificação", () => {

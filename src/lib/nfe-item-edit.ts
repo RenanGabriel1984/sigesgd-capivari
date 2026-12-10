@@ -15,7 +15,7 @@
  *  • quantidade inválida/negativa bloqueia;
  *  • o valor reconhecido pelo OCR é preservado para comparação.
  */
-import type { NfeData, NfeItem } from "./nfe";
+import { mapNfeUnit, type NfeData, type NfeItem } from "./nfe";
 
 /** Mesma tolerância monetária usada pelo parser da DANFE. */
 export const NFE_ITEM_TOTAL_TOLERANCE = 0.05;
@@ -236,6 +236,15 @@ export function validateNfeReviewItems(
         ok: false,
         index,
         message: `${label}: corrija ou informe a descrição do produto conforme a DANFE antes de continuar.`,
+      };
+    }
+
+    const invoiceUnit = item.unit?.trim() ?? "";
+    if (!invoiceUnit || mapNfeUnit(invoiceUnit) === "outro") {
+      return {
+        ok: false,
+        index,
+        message: `${label}: informe e confira a unidade da NF-e (ex.: UN, PC ou CX) antes de continuar. A unidade não pode ser gravada como "outro".`,
       };
     }
 

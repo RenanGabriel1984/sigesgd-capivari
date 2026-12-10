@@ -2102,7 +2102,12 @@ function extractLabeledCode(text: string, pattern: RegExp): string | undefined {
 }
 
 function extractAfNumber(text: string): string | undefined {
-  return extractLabeledCode(text, /\bAF\s*[:\-]?\s*([0-9]{1,6}(?:\/[0-9]{1,4})?)/i);
+  // DANFEs podem trazer apenas "AF" ou o rótulo por extenso.
+  // O número permanece em campo próprio; nunca é confundido com processo/empenho.
+  return extractLabeledCode(
+    text,
+    /(?:\bAF\b|AUTORIZA[ÇC][ÃA]O\s+(?:DE\s+)?FORNECIMENTO)\s*(?:N[º°o]\s*)?[:\-#.]?\s*([0-9]{1,6}\s*(?:\/\s*[0-9]{2,4})?)/i,
+  );
 }
 
 function extractEmpenhoNumber(text: string): string | undefined {

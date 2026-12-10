@@ -40,6 +40,7 @@ import {
 } from "@/lib/nfe-item-edit";
 import {
   manualProductAssociationPatch,
+  mapNfeUnit,
   type NfeItem,
   type ProductAssociationType,
   type ProductForMatch,
@@ -395,17 +396,17 @@ export function NfeReviewTable({
                     )}
                   </div>
 
-                  {/* Unidade — sempre editável (D3). */}
+                  {/* Unidade fiscal da linha — diferente da unidade padrão do catálogo. */}
                   <div className="min-w-0 max-w-full overflow-hidden">
                     <span className="block text-[10px] uppercase text-muted-foreground">
-                      Unidade
+                      Unidade na NF-e *
                     </span>
                     <Input
                       type="text"
                       maxLength={12}
-                      aria-label={`Unidade do item ${review.item.lineNumber ?? index + 1}`}
+                      aria-label={`Unidade da NF-e do item ${review.item.lineNumber ?? index + 1}`}
                       className={changedClass(revision.unitChanged)}
-                      placeholder="UN"
+                      placeholder="UN, PC, CX…"
                       value={review.item.unit ?? ""}
                       onChange={(event) =>
                         onUpdate(index, {
@@ -416,6 +417,11 @@ export function NfeReviewTable({
                     {original && revision.unitChanged && (
                       <p className="text-[10px] text-amber-700">
                         reconhecido: {original.unit || "—"}
+                      </p>
+                    )}
+                    {(!review.item.unit?.trim() || mapNfeUnit(review.item.unit) === "outro") && (
+                      <p className="mt-1 text-[10px] text-amber-700">
+                        Unidade não identificada. Confira a DANFE e informe a sigla antes de avançar.
                       </p>
                     )}
                   </div>

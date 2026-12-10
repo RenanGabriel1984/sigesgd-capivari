@@ -322,7 +322,7 @@ describe("R31.9 C/D — resumo da entrada", () => {
       "Fornecedor",
       "CNPJ",
       "Chave de acesso",
-      "Número da AF",
+      "Autorização de Fornecimento (AF)",
       "Processo administrativo",
       "Empenho",
       "Quantidade",

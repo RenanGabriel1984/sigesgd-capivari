@@ -118,7 +118,7 @@ describe("R32/D3 — campos editáveis mesmo com valores válidos do OCR", () =>
       /Código do fornecedor do item 1/,
       /Descrição do item 1/,
       /Quantidade do item 1/,
-      /Unidade do item 1/,
+      /Unidade da NF-e do item 1/,
       /Valor unitário do item 1/,
       /Valor total do item 1/,
     ]) {
@@ -198,7 +198,7 @@ describe("R32/D3 — campos editáveis mesmo com valores válidos do OCR", () =>
   it("corrigir a unidade de medida é permitido", () => {
     const { lastPatch } = renderTable([row()]);
 
-    fireEvent.change(screen.getByLabelText(/Unidade do item 1/), {
+    fireEvent.change(screen.getByLabelText(/Unidade da NF-e do item 1/), {
       target: { value: "cx" },
     });
 
@@ -316,6 +316,28 @@ describe("R32/D3 — divergências explícitas", () => {
     ]);
     expect(result.ok).toBe(false);
     expect(result.message).toMatch(/descrição do produto/i);
+  });
+
+  it("unidade da NF-e vazia bloqueia o avanço em vez de virar 'outro'", () => {
+    const result = validateNfeReviewItems([
+      { item: { ...row().item, unit: "" } },
+    ]);
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/unidade da NF-e/i);
+  });
+
+  it("unidade não mapeada bloqueia o avanço até ser corrigida", () => {
+    const result = validateNfeReviewItems([
+      { item: { ...row().item, unit: "OUTRO" } },
+    ]);
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/não pode ser gravada como "outro"/i);
+  });
+
+  it("unidade UN confirmada é aceita na conferência", () => {
+    expect(
+      validateNfeReviewItems([{ item: { ...row().item, unit: "UN" } }]).ok,
+    ).toBe(true);
   });
 
   it("quantidade zerada/negativa é bloqueada e sinalizada", () => {
