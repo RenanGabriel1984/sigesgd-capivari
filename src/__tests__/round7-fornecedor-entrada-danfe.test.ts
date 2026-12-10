@@ -365,8 +365,10 @@ describe("Entrada de Material (garantias estáticas)", () => {
   });
 
   it("duplicidade bloqueada com a mensagem exigida (§16)", () => {
-    expect(ENTRIES).toContain("Esta NF-e já está cadastrada no SIGESGD");
-    expect(ENTRIES).toContain("findDuplicateEntry(entries ?? [], {");
+    expect(ENTRIES).toContain("Esta nota fiscal já consta no SIGESGD.");
+    expect(ENTRIES).toContain("api.entries.checkDuplicate");
+    expect(ENTRIES).toContain("Abrir entrada existente");
+    expect(ENTRIES).toContain("if (nfeDuplicate)");
   });
 
   it("documento original preservado e origem DANFE/OCR registrada (§15)", () => {
