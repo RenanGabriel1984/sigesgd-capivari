@@ -1758,7 +1758,7 @@ function candidateNameFromLine(raw: string | undefined): string | undefined {
 
   // 1) Rótulo do campo nunca faz parte do valor.
   value = value
-    .replace(/^(?:(?:NOME\s*(?:\/|E)\s*)?RAZ[ÃA]O\s+SOCIAL|NOME)\s*[:/]?[ ]*/i, "")
+    .replace(/^(?:(?:NOME[\s/]*(?:E[\s/]*)?)?RAZ[ÃA]O\s+SOCIAL|NOME)\s*[:/]?[ ]*/i, "")
     .trim();
   if (!value) return undefined;
 
@@ -3208,6 +3208,48 @@ type EmissionResult = { value?: string; note?: string };
   const receiver = sections.destinatario;
   const transporter = sections.transportador;
   const issuer = sections.expedidor;
+
+  // ─── Saneamento de ambiguidade (partes com CNPJ coincidente) ──────────
+  // Coleta todos os CNPJs válidos do documento para detectar quando o próprio
+  // texto apresenta CNPJs distintos. Nesse caso, NUNCA aceitamos silenciosamente
+  // o MESMO CNPJ para emitente e destinatário (nem transportador e expedidor):
+  // o campo ambíguo fica PENDENTE, com motivo explícito, em vez de ser preenchido
+  // com o valor da outra parte.
+  const allDocCnpjs = new Set<string>();
+  lines.forEach((line) => {
+    for (const candidate of findCnpjCandidates(line)) {
+      allDocCnpjs.add(digitsFromOcr(candidate.raw));
+    }
+  });
+  const hasDistinctCnpjs = allDocCnpjs.size >= 2;
+
+  if (hasDistinctCnpjs && emitter.cnpj && receiver.cnpj &&
+      digitsFromOcr(emitter.cnpj) === digitsFromOcr(receiver.cnpj)) {
+    // Ambiguidade: o mesmo CNPJ foi atribuído a emitente e destinatário, mas o
+    // documento apresenta CNPJs distintos. O destinatário fica pendente.
+    receiver.cnpj = undefined;
+    receiver.name = undefined;
+    receiver._pendingNameReason =
+      "mesmo CNPJ atribuído ao emitente, mas o documento apresenta CNPJs distintos — pendente de conferência";
+    notes.receiverCnpj =
+      "CNPJ do destinatário ambíguo: coincide com o CNPJ do emitente, mas o documento apresenta CNPJs distintos — confira a seção DESTINATÁRIO/REMETENTE.";
+    notes.receiverName =
+      "Razão social do destinatário pendente: ambiguidade entre emitente e destinatário — confira a seção DESTINATÁRIO/REMETENTE.";
+    confidence.receiverCnpj = 0;
+  }
+
+  // Transportador e expedidor são partes distintas: o CNPJ do transportador
+  // nunca pode ser reutilizado como expedidor (e vice-versa).
+  if (transporter.cnpj && issuer.cnpj &&
+      digitsFromOcr(transporter.cnpj) === digitsFromOcr(issuer.cnpj)) {
+    issuer.cnpj = undefined;
+    issuer.name = undefined;
+    issuer._pendingNameReason =
+      "mesmo CNPJ do transportador — expedidor distinto, pendente de conferência";
+    notes.issuerCnpj =
+      "CNPJ do expedidor ambíguo: coincide com o CNPJ do transportador — confira a seção de EXPEDIÇÃO.";
+    confidence.issuerCnpj = 0;
+  }
 
   if (emitter.cnpj && keyParts && digitsFromOcr(emitter.cnpj) === keyParts.emitterCnpjDigits) {
     notes.emitterCnpj = emitterCnpjDerivedFromAccessKey
