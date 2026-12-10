@@ -171,9 +171,12 @@ function DuplicateInvoiceNotice({
   return (
     <div
       role="alert"
-      className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+      className="rounded-md border-2 border-red-500 border-l-4 border-l-red-700 bg-red-50 p-4 text-sm text-red-950 shadow-sm"
     >
       <div className="space-y-1">
+        <p className="text-base font-extrabold uppercase tracking-wide text-red-800">
+          ATENÇÃO
+        </p>
         <p className="font-semibold">
           Esta nota fiscal já consta no SIGESGD.
         </p>
@@ -184,7 +187,7 @@ function DuplicateInvoiceNotice({
             ? ` · NF ${duplicate.invoiceNumber}${duplicate.series ? ` / série ${duplicate.series}` : ""}`
             : ""}
         </p>
-        <p className="text-xs">{statusLabel}</p>
+        <p className="text-xs font-semibold text-red-800">{statusLabel}</p>
         {duplicate.supplierName ? (
           <p className="text-xs">Fornecedor: {duplicate.supplierName}</p>
         ) : null}
@@ -193,7 +196,7 @@ function DuplicateInvoiceNotice({
         ) : null}
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs">
+        <p className="text-xs font-semibold text-red-800">
           Não crie outra entrada. Consulte o registro existente antes de continuar.
         </p>
         <Button type="button" size="sm" variant="outline" onClick={onOpen}>
@@ -671,6 +674,21 @@ function EntriesPage() {
    * estado). Nenhuma mutação de produto, categoria, entrada ou estoque.
    */
   const handleAdvanceToSummary = () => {
+    // A conferência não pode avançar enquanto a consulta de duplicidade está
+    // pendente, nem quando já foi encontrada uma entrada para esta NF-e.
+    if (nfeDuplicateCheckEnabled) {
+      if (nfeDuplicate === undefined) {
+        toast.info("Aguarde a verificação de duplicidade desta nota fiscal.");
+        return;
+      }
+      if (nfeDuplicate) {
+        toast.error(
+          `Esta nota já consta no SIGESGD na entrada ${nfeDuplicate.entryNumber}. Consulte o aviso antes de continuar.`,
+        );
+        return;
+      }
+    }
+
     const outcome = evaluateNfeAdvance(nfeItems);
     if (!outcome.ok) {
       toast.error(outcome.message);
@@ -1737,9 +1755,19 @@ function EntriesPage() {
                 onOpen={() => setDetailsEntryId(String(nfeDuplicate._id))}
               />
             ) : nfeDuplicateCheckEnabled && nfeDuplicate === undefined ? (
-              <p className="text-xs text-muted-foreground" role="status">
-                Verificando se esta nota já existe no SIGESGD…
-              </p>
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-md border-2 border-red-500 border-l-4 border-l-red-700 bg-red-50 p-3 text-sm text-red-950"
+              >
+                <p className="font-bold uppercase tracking-wide text-red-800">
+                  Verificação de duplicidade em andamento
+                </p>
+                <p className="mt-1 text-xs font-medium text-red-800">
+                  Aguarde a conferência desta nota fiscal. O sistema verificará se ela já está
+                  registrada antes de liberar o avanço.
+                </p>
+              </div>
             ) : null}
             {nfeStep === "summary" ? (
               <>
@@ -2114,8 +2142,19 @@ function EntriesPage() {
               >
                 Cancelar
               </Button>
-              <Button type="button" onClick={handleAdvanceToSummary}>
-                Avançar para resumo
+              <Button
+                type="button"
+                onClick={handleAdvanceToSummary}
+                disabled={
+                  nfeDuplicateCheckEnabled &&
+                  (nfeDuplicate === undefined || nfeDuplicate !== null)
+                }
+              >
+                {nfeDuplicateCheckEnabled && nfeDuplicate === undefined
+                  ? "Verificando nota…"
+                  : nfeDuplicate
+                    ? "Nota já cadastrada"
+                    : "Avançar para resumo"}
               </Button>
             </DialogFooter>
               </>
