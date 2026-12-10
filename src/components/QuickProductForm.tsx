@@ -92,7 +92,15 @@ export function QuickProductForm({
             <label className="text-sm text-muted-foreground">Categoria *</label>
             <Select
               value={form.categoryId || "none"}
-              onValueChange={(value) => onFormChange({ categoryId: value === "none" ? "" : value })}
+              onValueChange={(value) => {
+                if (value === "__new__") {
+                  // Abre o cadastro de categoria sem trocar de tela nem perder
+                  // os campos já preenchidos do produto.
+                  onCategoryOpenChange(true);
+                  return;
+                }
+                onFormChange({ categoryId: value === "none" ? "" : value });
+              }}
             >
               <SelectTrigger className="min-w-0 flex-1 mt-1">
                 <SelectValue placeholder="Selecione a categoria" />
