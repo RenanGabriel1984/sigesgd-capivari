@@ -100,6 +100,27 @@ describe("anti-duplicidade de NF-e — identidade fiscal", () => {
   });
 });
 
+describe("prévia de duplicidade antes do avanço da conferência DANFE", () => {
+  it("mostra o estado de verificação em destaque e bloqueia o avanço até concluir a consulta", () => {
+    expect(ENTRIES_UI).toContain("Verificação de duplicidade em andamento");
+    expect(ENTRIES_UI).toContain("Aguarde a conferência desta nota fiscal.");
+
+    const handlerStart = ENTRIES_UI.indexOf("const handleAdvanceToSummary = () => {");
+    const handlerEnd = ENTRIES_UI.indexOf("const handleDestinationConfirm", handlerStart);
+    const handler = ENTRIES_UI.slice(handlerStart, handlerEnd);
+
+    expect(handler).toContain("if (nfeDuplicateCheckEnabled)");
+    expect(handler).toContain("if (nfeDuplicate === undefined)");
+    expect(handler).toContain("if (nfeDuplicate)");
+
+    const buttonIndex = ENTRIES_UI.indexOf("Avançar para resumo");
+    const button = ENTRIES_UI.slice(buttonIndex - 550, buttonIndex + 100);
+    expect(button).toContain("disabled=");
+    expect(button).toContain("Nota já cadastrada");
+    expect(button).toContain("Verificando nota…");
+  });
+});
+
 describe("anti-duplicidade — integração da interface e backend", () => {
   it("expõe uma consulta somente leitura com a mesma regra usada nas mutations", () => {
     const start = ENTRIES_BACKEND.indexOf("export const checkDuplicate = query({");
