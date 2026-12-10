@@ -50,6 +50,7 @@ import {
   danfeFieldSummary,
   danfeFieldWarnings,
   hasUsableTextLayer,
+  scoreDanfeParseQuality,
   mergeDanfeSources,
   parseDanfeText,
   validateAccessKey44,
@@ -268,7 +269,24 @@ const OCR_ASSETS_BASE = (
   .trim()
   .replace(/\/+$/, "");
 
-async function runTesseractOcr(canvas: HTMLCanvasElement): Promise<string> {
+type DanfeOcrWorker = {
+  recognize(image: HTMLCanvasElement): Promise<{ data?: { text?: string } }>;
+  terminate(): Promise<unknown>;
+};
+
+interface DanfeOcrOrientationResult {
+  text: string;
+  canvas: HTMLCanvasElement;
+  rotationDegrees: number;
+  attempts: Array<{
+    rotationDegrees: number;
+    score: number;
+    validFields: number;
+    textCharacters: number;
+  }>;
+}
+
+async function createDanfeOcrWorker(): Promise<DanfeOcrWorker> {
   const { createWorker } = await import("tesseract.js");
   // gzip:false porque os arquivos locais são servidos sem compressão própria.
   const workerOptions = OCR_ASSETS_BASE
@@ -279,36 +297,94 @@ async function runTesseractOcr(canvas: HTMLCanvasElement): Promise<string> {
         gzip: false,
       }
     : undefined;
-  const worker = await createWorker("por", undefined, workerOptions);
-  try {
-    const prepared =
-      canvas.width < MIN_OCR_WIDTH ? upscaleCanvas(canvas, MIN_OCR_WIDTH) : preprocessForOcr(canvas);
-    const result = await worker.recognize(prepared);
-    return result.data?.text ?? "";
-  } finally {
-    await worker.terminate();
-  }
+  return createWorker("por", undefined, workerOptions);
 }
 
-async function ocrPageWithRotationRetry(
+async function runTesseractOcr(
   canvas: HTMLCanvasElement,
-  onStatus: (status: string) => void,
+  worker: DanfeOcrWorker,
 ): Promise<string> {
-  let text = await runTesseractOcr(preprocessForOcr(canvas));
-  if (text.trim()) return text;
+  const preprocessed = preprocessForOcr(canvas);
+  const prepared =
+    preprocessed.width < MIN_OCR_WIDTH
+      ? upscaleCanvas(preprocessed, MIN_OCR_WIDTH)
+      : preprocessed;
+  const result = await worker.recognize(prepared);
+  return result.data?.text ?? "";
+}
 
-  // DANFE fotografada de lado: a primeira leitura sai vazia — corrigindo rotação.
-  onStatus("Primeira leitura vazia — corrigindo rotação…");
-  for (const angle of [90, 180, 270]) {
-    const rotated = preprocessForOcr(rotateCanvas(canvas, angle));
-    text = await runTesseractOcr(rotated);
-    if (text.trim()) return text;
+/**
+ * Avalia sempre as quatro orientações. Uma leitura parcial não é sinal de que
+ * a página está na posição correta: a seleção usa campos DANFE validados e
+ * coerência matemática dos itens, nunca apenas texto não vazio/tamanho.
+ */
+async function ocrPageWithBestOrientation(
+  canvas: HTMLCanvasElement,
+  worker: DanfeOcrWorker,
+  onStatus: (status: string) => void,
+): Promise<DanfeOcrOrientationResult> {
+  const rotations = [0, 90, 180, 270] as const;
+  let best:
+    | {
+        text: string;
+        canvas: HTMLCanvasElement;
+        rotationDegrees: number;
+        score: number;
+        parsed: DanfeParseResult;
+      }
+    | undefined;
+  const attempts: DanfeOcrOrientationResult["attempts"] = [];
+
+  onStatus("Lendo a DANFE e corrigindo rotação automaticamente quando necessário…");
+  for (const rotationDegrees of rotations) {
+    onStatus(`OCR da DANFE: avaliando orientação ${rotationDegrees}°…`);
+    const candidateCanvas =
+      rotationDegrees === 0 ? canvas : rotateCanvas(canvas, rotationDegrees);
+    const text = await runTesseractOcr(candidateCanvas, worker);
+    const parsed = parseDanfeText(text);
+    const score = scoreDanfeParseQuality(parsed);
+    const validFields = danfeFieldSummary(parsed).found;
+
+    attempts.push({
+      rotationDegrees,
+      score,
+      validFields,
+      textCharacters: text.length,
+    });
+
+    const isBetter =
+      !best ||
+      score > best.score ||
+      (score === best.score && isDanfeParseBetter(parsed, best.parsed));
+    if (isBetter) {
+      best = {
+        text,
+        canvas: candidateCanvas,
+        rotationDegrees,
+        score,
+        parsed,
+      };
+    }
   }
-  return "";
+
+  // O laço sempre testa 0°, portanto best nunca fica vazio.
+  if (!best) throw new Error("Não foi possível avaliar a orientação da DANFE.");
+  onStatus(
+    best.rotationDegrees === 0
+      ? "Orientação original selecionada pela qualidade da leitura."
+      : `Orientação corrigida automaticamente: ${best.rotationDegrees}°.`,
+  );
+  return {
+    text: best.text,
+    canvas: best.canvas,
+    rotationDegrees: best.rotationDegrees,
+    attempts,
+  };
 }
 
 async function ocrDanfeRegions(
   canvas: HTMLCanvasElement,
+  worker: DanfeOcrWorker,
   onStatus: (status: string) => void,
 ): Promise<string[]> {
   onStatus("OCR por regiões da DANFE…");
@@ -328,7 +404,7 @@ async function ocrDanfeRegions(
     const cropCtx = crop.getContext("2d");
     if (!cropCtx) continue;
     cropCtx.drawImage(canvas, x, y, width, height, 0, 0, width, height);
-    const text = await runTesseractOcr(crop);
+    const text = await runTesseractOcr(crop, worker);
     // Mantém um slot por região, inclusive quando vazio: o índice precisa
     // continuar alinhado a DANFE_REGIONS para o diagnóstico indicar se a falha
     // ocorreu no cabeçalho, emitente, destinatário, produtos ou totais.
@@ -504,6 +580,11 @@ export async function readDanfeFile(
   let needsOcr = false;
   let comparisonBetter = false;
   let motivoDecisaoOcr = "Decisão de OCR ainda não registrada.";
+  const orientationPages: Array<{
+    pagina: number;
+    rotacaoSelecionadaGraus: number;
+    tentativas: Array<{ rotacaoGraus: number; pontuacao: number; camposValidos: number; caracteresTexto: number }>;
+  }> = [];
 
   const somaDosTextos = (parts: readonly string[]) => ({
     caracteres: parts.reduce((n, t) => n + t.length, 0),
@@ -533,6 +614,7 @@ export async function readDanfeFile(
               regioesLinhas: somaDosTextos(regionTexts).linhas,
             }
           : undefined,
+      orientacao: { paginas: orientationPages },
       decisaoOcr: { executado: needsOcr, motivo: motivoDecisaoOcr },
       fontesTexto: [
         {
@@ -627,10 +709,30 @@ export async function readDanfeFile(
       );
       const canvases = isPdf
         ? await rasterizePdfPages(f)
-        : [preprocessForOcr(await loadImageCanvas(f))];
-      for (const canvas of canvases) {
-        pageOcrText += `\n${await ocrPageWithRotationRetry(canvas, onStatus)}`;
-        regionTexts.push(...(await ocrDanfeRegions(canvas, onStatus)));
+        : [await loadImageCanvas(f)];
+      const worker = await createDanfeOcrWorker();
+      try {
+        for (const [index, canvas] of canvases.entries()) {
+          const orientation = await ocrPageWithBestOrientation(canvas, worker, onStatus);
+          pageOcrText += `\n${orientation.text}`;
+          orientationPages.push({
+            pagina: index + 1,
+            rotacaoSelecionadaGraus: orientation.rotationDegrees,
+            tentativas: orientation.attempts.map((attempt) => ({
+              rotacaoGraus: attempt.rotationDegrees,
+              pontuacao: attempt.score,
+              camposValidos: attempt.validFields,
+              caracteresTexto: attempt.textCharacters,
+            })),
+          });
+          // A tabela/regiões é recortada da mesma imagem já corrigida; não
+          // volta para as coordenadas da página com a orientação original.
+          regionTexts.push(
+            ...(await ocrDanfeRegions(orientation.canvas, worker, onStatus)),
+          );
+        }
+      } finally {
+        await worker.terminate();
       }
     }
 
@@ -721,6 +823,26 @@ function DiagnosticoTecnicoSecao({
             . Diagnóstico local e temporário: nada é gravado no banco nem enviado; o conteúdo
             binário do arquivo e o texto integral do documento ficam de fora.
           </p>
+
+          {diagnostic.etapas.orientacao?.paginas?.length ? (
+            <div className="rounded-md border bg-muted/40 p-2 text-xs">
+              <p className="font-semibold uppercase">Orientação automática</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {diagnostic.etapas.orientacao.paginas.map((pagina) => (
+                  <li key={pagina.pagina}>
+                    Página {pagina.pagina}: rotação selecionada {pagina.rotacaoSelecionadaGraus}°.
+                    <div className="text-muted-foreground">
+                      {pagina.tentativas
+                        .map((tentativa) =>
+                          `${tentativa.rotacaoGraus}°: ${tentativa.pontuacao} pontos / ${tentativa.camposValidos} campos`,
+                        )
+                        .join(" / ")}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {diagnostic.etapas.decisoesConectoras && (
             <div className="rounded-md border bg-muted/40 p-2 text-xs">

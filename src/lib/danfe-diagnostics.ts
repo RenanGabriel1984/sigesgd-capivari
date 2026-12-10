@@ -97,6 +97,19 @@ export interface DanfeParseSummary {
   valoresPrincipais: Record<string, string | number | null>;
 }
 
+export interface DanfeOrientationAttemptDiagnostic {
+  rotacaoGraus: number;
+  pontuacao: number;
+  camposValidos: number;
+  caracteresTexto: number;
+}
+
+export interface DanfeOrientationPageDiagnostic {
+  pagina: number;
+  rotacaoSelecionadaGraus: number;
+  tentativas: DanfeOrientationAttemptDiagnostic[];
+}
+
 export interface DanfeDiagnosticInput {
   identificacao: DanfeDiagnosticIdentificacao;
   arquivo: {
@@ -106,6 +119,8 @@ export interface DanfeDiagnosticInput {
     formato: "pdf" | "imagem" | "desconhecido";
   };
   pdf?: PdfLayerStage;
+  /** Comparação real das orientações OCR testadas em cada página rasterizada. */
+  orientacao?: { paginas: DanfeOrientationPageDiagnostic[] };
   imagem?: {
     ocrExecutado: boolean;
     motivoDecisao: string;
@@ -163,6 +178,7 @@ export interface DanfeDiagnostic {
   etapas: {
     pdf: PdfLayerStage | null;
     imagem: NonNullable<DanfeDiagnosticInput["imagem"]> | null;
+    orientacao: DanfeDiagnosticInput["orientacao"] | null;
     decisaoOcr: DanfeDiagnosticInput["decisaoOcr"];
     textoUtilizadoPor: DanfeDiagnosticInput["textoUtilizadoPor"];
     fontesTexto: DanfeTextSourceStat[];
@@ -411,6 +427,7 @@ export function buildDanfeDiagnostic(input: DanfeDiagnosticInput): DanfeDiagnost
     etapas: {
       pdf: input.pdf ?? null,
       imagem: input.imagem ?? null,
+      orientacao: input.orientacao ?? null,
       decisaoOcr: input.decisaoOcr,
       textoUtilizadoPor: input.textoUtilizadoPor,
       fontesTexto: input.fontesTexto.map((fonte) => ({

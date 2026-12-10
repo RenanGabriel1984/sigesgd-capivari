@@ -316,6 +316,40 @@ export function validateDanfeFields(parsed: DanfeParseResult): DanfeFieldValidat
   ];
 }
 
+/**
+ * Pontuação objetiva para comparar leituras OCR da mesma DANFE em orientações
+ * diferentes. Campos críticos e itens matematicamente coerentes pesam mais;
+ * quantidade de caracteres, isoladamente, nunca decide a orientação.
+ */
+export function scoreDanfeParseQuality(parsed: DanfeParseResult): number {
+  const weights: Record<string, number> = {
+    accessKey: 20,
+    items: 20,
+    emitterCnpj: 10,
+    receiverCnpj: 10,
+    nfeNumber: 5,
+    emissionDate: 5,
+    emitterName: 5,
+    receiverName: 5,
+    series: 4,
+    issuerCnpj: 1,
+  };
+  const validatedScore = validateDanfeFields(parsed).reduce(
+    (total, field) => total + (field.ok ? (weights[field.campo] ?? 0) : 0),
+    0,
+  );
+
+  // Dados adicionais ajudam a desempatar leituras igualmente estruturadas,
+  // sem substituir a validação dos campos principais.
+  return (
+    validatedScore +
+    (parsed.afNumber ? 2 : 0) +
+    (parsed.empenhoNumber ? 1 : 0) +
+    (parsed.totalValue !== undefined ? 1 : 0) +
+    (parsed.productsTotal !== undefined ? 1 : 0)
+  );
+}
+
 export interface DanfeItemsReconciliation {
   itemsTotal: number;
   productsTotal?: number;
