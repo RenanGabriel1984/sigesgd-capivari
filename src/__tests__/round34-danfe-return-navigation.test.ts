@@ -71,6 +71,6 @@ describe("R34 — navegação de retorno DANFE ↔ conferência", () => {
     expect(DANFE_DIALOG).toContain("onResumeConference(selectedSupplierId || undefined)");
     expect(DANFE_DIALOG).toContain("Voltar à conferência");
     expect(DANFE_DIALOG).toContain("{!preserveStateOnOpen ? (");
-    expect(DANFE_DIALOG).toContain("Conferir na Entrada");
+    expect(DANFE_DIALOG).toContain("Avançar para a entrada");
   });
 });
