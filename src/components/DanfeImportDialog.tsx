@@ -271,7 +271,7 @@ const OCR_ASSETS_BASE = (
 
 type DanfeOcrWorker = {
   recognize(image: HTMLCanvasElement): Promise<{ data?: { text?: string } }>;
-  terminate(): Promise<void>;
+  terminate(): Promise<unknown>;
 };
 
 interface DanfeOcrOrientationResult {
