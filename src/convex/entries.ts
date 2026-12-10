@@ -181,8 +181,8 @@ export const checkDuplicate = query({
     });
     if (!existing) return null;
 
-    const supplier = existing.supplierId
-      ? await ctx.db.get(existing.supplierId)
+    const supplier: { legalName?: string } | null = existing.supplierId
+      ? (await ctx.db.get(existing.supplierId)) as { legalName?: string }
       : null;
 
     return {
