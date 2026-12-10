@@ -113,6 +113,7 @@ import {
   validateNfeReviewProductsTotal,
 } from "@/lib/nfe-item-edit";
 import { useAuth } from "@/hooks/use-auth";
+import { validateNfeAfReview } from "@/lib/nfe-purchase-validation";
 import { validateManualEntryDraft } from "@/lib/manual-entry-validation";
 
 /** Origem DANFE/OCR registrada na entrada confirmada (§15). */
@@ -406,6 +407,7 @@ function EntriesPage() {
   >(null);
   const [nfeAccessKey, setNfeAccessKey] = useState("");
   const [nfeAfNumber, setNfeAfNumber] = useState("");
+  const [nfeAfNotApplicable, setNfeAfNotApplicable] = useState(false);
   const [nfeProcessNumber, setNfeProcessNumber] = useState("");
   const [nfeEmpenhoNumber, setNfeEmpenhoNumber] = useState("");
   const [nfeObservation, setNfeObservation] = useState("");
@@ -508,7 +510,9 @@ function EntriesPage() {
     areas: (areas ?? []).map((area) => ({ _id: area._id, name: area.name })),
     defaultAreaId: nfeDestination.areaId ?? undefined,
     supplier: nfeSupplier,
-    afNumber: nfeAfNumber,
+    afNumber:
+      nfeAfNumber.trim() ||
+      (nfeAfNotApplicable ? "Não se aplica (declarado pelo operador)" : ""),
     processNumber: nfeProcessNumber,
     empenhoNumber: nfeEmpenhoNumber,
   });
@@ -565,6 +569,7 @@ function EntriesPage() {
       setSourceLabel("XML");
       setNfeAccessKey(digitsOnly(parsed.accessKey ?? ""));
       setNfeAfNumber(parsed.afNumber ?? "");
+      setNfeAfNotApplicable(false);
       setNfeProcessNumber(parsed.processNumber ?? "");
       setNfeEmpenhoNumber(parsed.empenhoNumber ?? "");
       setNfeObservation("");
@@ -630,6 +635,7 @@ function EntriesPage() {
     setSourceLabel("DANFE/OCR");
     setNfeAccessKey(parsedNfe.accessKey);
     setNfeAfNumber(parsedNfe.afNumber ?? "");
+    setNfeAfNotApplicable(false);
     setNfeProcessNumber(parsedNfe.processNumber ?? "");
     setNfeEmpenhoNumber(parsedNfe.empenhoNumber ?? "");
     setNfeObservation(DANFE_SOURCE_OBSERVATION);
@@ -699,6 +705,16 @@ function EntriesPage() {
         );
         return;
       }
+    }
+
+    const afReview = validateNfeAfReview(nfeAfNumber, nfeAfNotApplicable);
+    if (!afReview.ok) {
+      toast.error(afReview.message ?? "Confira a Autorização de Fornecimento.");
+      document.getElementById("nfe-af-field")?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+      return;
     }
 
     const outcome = evaluateNfeAdvance(nfeItems);
@@ -910,6 +926,16 @@ function EntriesPage() {
    */
   const handleConfirmImport = async (destination?: NfeDestination) => {
     if (nfeConfirming) return;
+    const afReview = validateNfeAfReview(nfeAfNumber, nfeAfNotApplicable);
+    if (!afReview.ok) {
+      toast.error(afReview.message ?? "Confira a Autorização de Fornecimento.");
+      setNfeStep("products");
+      document.getElementById("nfe-af-field")?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+      return;
+    }
     if (!nfeDraft && nfeDuplicateCheckEnabled) {
       if (nfeDuplicate === undefined) {
         toast.info("Aguarde a verificação de duplicidade desta nota.");
@@ -975,7 +1001,10 @@ function EntriesPage() {
         })),
         {
           supplierId: nfeSupplierId ?? undefined,
-          observation: nfeObservation || undefined,
+          observation: [
+            nfeObservation,
+            nfeAfNotApplicable ? "AF não aplicável — declarado pelo operador na conferência." : "",
+          ].filter(Boolean).join(" ") || undefined,
         },
       );
     } catch (error) {
@@ -1025,7 +1054,7 @@ function EntriesPage() {
           supplierId: (nfeSupplierId || undefined) as any,
           invoiceNumber: draft.invoiceNumber || undefined,
           invoiceDate: draft.invoiceDate,
-          purchaseAuthorizationNumber: nfeAfNumber || undefined,
+          purchaseAuthorizationNumber: nfeAfNumber.trim() || undefined,
           processNumber: nfeProcessNumber || undefined,
           empenhoNumber: nfeEmpenhoNumber || undefined,
           accessKey: draft.accessKey,
@@ -1932,13 +1961,39 @@ function EntriesPage() {
                   </div>
                 </div>
 
-                <div className="min-w-0 max-w-full overflow-hidden">
-                  <Label className="text-muted-foreground">Número da AF</Label>
+                <div
+                  id="nfe-af-field"
+                  className="min-w-0 max-w-full overflow-hidden space-y-2"
+                >
+                  <Label className="text-muted-foreground">
+                    Autorização de Fornecimento (AF) *
+                  </Label>
                   <Input
                     className="mt-1 h-10 w-full min-w-0 max-w-full"
                     value={nfeAfNumber}
-                    onChange={(event) => setNfeAfNumber(event.target.value)}
+                    disabled={nfeAfNotApplicable}
+                    placeholder="Ex.: 2224/2026"
+                    onChange={(event) => {
+                      setNfeAfNumber(event.target.value);
+                      if (event.target.value.trim()) setNfeAfNotApplicable(false);
+                    }}
                   />
+                  <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={nfeAfNotApplicable}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setNfeAfNotApplicable(checked);
+                        if (checked) setNfeAfNumber("");
+                      }}
+                    />
+                    <span>Esta compra não possui AF (declaração do operador).</span>
+                  </label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Confira este número no documento da compra. A leitura OCR pode não identificar a AF.
+                  </p>
                 </div>
                 <div className="min-w-0 max-w-full overflow-hidden">
                   <Label className="text-muted-foreground">
