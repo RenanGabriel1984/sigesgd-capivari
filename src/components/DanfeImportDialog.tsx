@@ -1302,7 +1302,7 @@ export function DanfeImportDialog({
           {onResumeConference ? (
             <p className="mb-2 text-xs text-muted-foreground">
               Para continuar exatamente de onde parou, volte à conferência atual.
-              “Conferir na Entrada” reaplica esta leitura e reinicia a conferência.
+              “Avançar para a entrada” reaplica esta leitura e reinicia a conferência.
             </p>
           ) : null}
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1320,7 +1320,7 @@ export function DanfeImportDialog({
             ) : null}
             {!preserveStateOnOpen ? (
               <Button type="button" onClick={handleImport} disabled={!canImport}>
-                Conferir na Entrada
+                Avançar para a entrada
               </Button>
             ) : null}
           </div>
