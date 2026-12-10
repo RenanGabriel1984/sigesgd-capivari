@@ -436,6 +436,43 @@ function EntriesPage() {
   const nfeSupplier =
     supplierList.find((supplier) => supplier._id === nfeSupplierId) ?? null;
 
+  // A mesma consulta fiscal do backend atende OCR/XML e entrada manual.
+  // "skip" evita consultas enquanto o formulário correspondente está fechado
+  // ou enquanto ainda não existe um identificador de nota a comparar.
+  const nfeDuplicateCheckEnabled =
+    nfeOpen &&
+    !nfeDraft &&
+    (nfeAccessKeyDigits.length === 44 || Boolean(nfe.number.trim()));
+  const nfeDuplicate = useQuery(
+    api.entries.checkDuplicate,
+    nfeDuplicateCheckEnabled
+      ? {
+          ...(nfeAccessKeyDigits.length === 44
+            ? { accessKey: nfeAccessKeyDigits }
+            : {}),
+          ...(nfe.number.trim() ? { invoiceNumber: nfe.number.trim() } : {}),
+          ...(nfe.series.trim() ? { series: nfe.series.trim() } : {}),
+          ...(nfeSupplierId ? { supplierId: nfeSupplierId as any } : {}),
+        }
+      : "skip",
+  ) as DuplicateEntryPreview | null | undefined;
+
+  const manualDuplicateCheckEnabled =
+    newEntryOpen &&
+    !manualDraft &&
+    manualOriginType === "purchase" &&
+    Boolean(nfNumber.trim());
+  const manualDuplicate = useQuery(
+    api.entries.checkDuplicate,
+    manualDuplicateCheckEnabled
+      ? {
+          invoiceNumber: nfNumber.trim(),
+          ...(series.trim() ? { series: series.trim() } : {}),
+          ...(cSupplierId ? { supplierId: cSupplierId as any } : {}),
+        }
+      : "skip",
+  ) as DuplicateEntryPreview | null | undefined;
+
   const productOptions = useMemo(
     () => (products ?? []) as NfeReviewProduct[],
     [products],
@@ -523,14 +560,6 @@ function EntriesPage() {
       setNfeDestination({ materialType: null, areaId: null });
       setNfeDraft(null);
       setNfeStoredDocuments({});
-      const duplicate = findDuplicateEntry(entries ?? [], {
-        accessKey: digitsOnly(parsed.accessKey ?? ""),
-      });
-      if (duplicate) {
-        toast.error(
-          `Esta NF-e já está cadastrada no SIGESGD (entrada ${duplicate.entryNumber}). Confira antes de seguir.`,
-        );
-      }
       const match = findSupplierMatch(parsed, supplierList);
       setNfeSupplierId(match.found && match.supplierId ? match.supplierId : null);
       setNfeSupplierAmbiguity(
@@ -594,14 +623,6 @@ function EntriesPage() {
     setNfeDestination({ materialType: null, areaId: null });
     setNfeDraft(null);
     setNfeStoredDocuments({});
-    const duplicate = findDuplicateEntry(entries ?? [], {
-      accessKey: parsedNfe.accessKey,
-    });
-    if (duplicate) {
-      toast.error(
-        `Esta NF-e já está cadastrada no SIGESGD (entrada ${duplicate.entryNumber}).`,
-      );
-    }
     const match = findSupplierMatch(parsedNfe, supplierList);
     setNfeSupplierId(
       result.supplierId
@@ -859,6 +880,19 @@ function EntriesPage() {
    */
   const handleConfirmImport = async (destination?: NfeDestination) => {
     if (nfeConfirming) return;
+    if (!nfeDraft && nfeDuplicateCheckEnabled) {
+      if (nfeDuplicate === undefined) {
+        toast.info("Aguarde a verificação de duplicidade desta nota.");
+        return;
+      }
+      if (nfeDuplicate) {
+        toast.error(
+          `Esta nota já consta no SIGESGD na entrada ${nfeDuplicate.entryNumber}. Não será criada outra entrada.`,
+        );
+        setDetailsEntryId(String(nfeDuplicate._id));
+        return;
+      }
+    }
     if (nfe.items.length === 0) {
       toast.error("A entrada precisa de pelo menos um item identificado.");
       return;
@@ -1070,6 +1104,19 @@ function EntriesPage() {
     if (!originDescription) {
       toast.error("Informe o fornecedor, doador ou outra origem da entrada.");
       return;
+    }
+    if (manualDuplicateCheckEnabled) {
+      if (manualDuplicate === undefined) {
+        toast.info("Aguarde a verificação de duplicidade desta nota.");
+        return;
+      }
+      if (manualDuplicate) {
+        toast.error(
+          `Esta nota já consta no SIGESGD na entrada ${manualDuplicate.entryNumber}. Não será criada outra entrada.`,
+        );
+        setDetailsEntryId(String(manualDuplicate._id));
+        return;
+      }
     }
 
     setManualSaving(true);
@@ -1469,6 +1516,16 @@ function EntriesPage() {
                     onChange={(event) => setInvoiceDate(event.target.value)}
                   />
                 </FieldRow>
+                {manualDuplicateCheckEnabled && manualDuplicate ? (
+                  <DuplicateInvoiceNotice
+                    duplicate={manualDuplicate}
+                    onOpen={() => setDetailsEntryId(String(manualDuplicate._id))}
+                  />
+                ) : manualDuplicateCheckEnabled && manualDuplicate === undefined ? (
+                  <p className="text-xs text-muted-foreground" role="status">
+                    Verificando se esta nota já existe no SIGESGD…
+                  </p>
+                ) : null}
               </>
             ) : null}
 
@@ -1588,8 +1645,21 @@ function EntriesPage() {
             >
               Cancelar
             </Button>
-            <Button onClick={() => void handleCreateDraft()} disabled={manualSaving}>
-              {manualSaving ? "Registrando…" : "Confirmar e registrar entrada"}
+            <Button
+              onClick={() => void handleCreateDraft()}
+              disabled={
+                manualSaving ||
+                (manualDuplicateCheckEnabled &&
+                  (manualDuplicate === undefined || manualDuplicate !== null))
+              }
+            >
+              {manualSaving
+                ? "Registrando…"
+                : manualDuplicateCheckEnabled && manualDuplicate === undefined
+                  ? "Verificando nota…"
+                  : manualDuplicate
+                    ? "Nota já cadastrada"
+                    : "Confirmar e registrar entrada"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1661,6 +1731,16 @@ function EntriesPage() {
             onPointerDownOutside={(event) => event.preventDefault()}
             onInteractOutside={(event) => event.preventDefault()}
           >
+            {nfeDuplicateCheckEnabled && nfeDuplicate ? (
+              <DuplicateInvoiceNotice
+                duplicate={nfeDuplicate}
+                onOpen={() => setDetailsEntryId(String(nfeDuplicate._id))}
+              />
+            ) : nfeDuplicateCheckEnabled && nfeDuplicate === undefined ? (
+              <p className="text-xs text-muted-foreground" role="status">
+                Verificando se esta nota já existe no SIGESGD…
+              </p>
+            ) : null}
             {nfeStep === "summary" ? (
               <>
                 {nfeDraft ? (
