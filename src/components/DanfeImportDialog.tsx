@@ -335,8 +335,9 @@ async function ocrPageWithBestOrientation(
     | undefined;
   const attempts: DanfeOcrOrientationResult["attempts"] = [];
 
+  onStatus("Lendo a DANFE e corrigindo rotação automaticamente quando necessário…");
   for (const rotationDegrees of rotations) {
-    onStatus(`OCR da DANFE: avaliando orientação ${rotationDegrees}° de 360°…`);
+    onStatus(`OCR da DANFE: avaliando orientação ${rotationDegrees}°…`);
     const candidateCanvas =
       rotationDegrees === 0 ? canvas : rotateCanvas(canvas, rotationDegrees);
     const text = await runTesseractOcr(candidateCanvas, worker);
@@ -835,7 +836,7 @@ function DiagnosticoTecnicoSecao({
                         .map((tentativa) =>
                           `${tentativa.rotacaoGraus}°: ${tentativa.pontuacao} pontos / ${tentativa.camposValidos} campos`,
                         )
-                        .join(" · ")}
+                        .join(" / ")}
                     </div>
                   </li>
                 ))}
