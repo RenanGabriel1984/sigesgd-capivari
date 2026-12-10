@@ -504,8 +504,10 @@ describe("§12/§13 — Conferência humana obrigatória e regressão", () => {
   });
 
   it("§13 — duplicidade de NF continua bloqueada (chave ou fornecedor+número+série)", () => {
-    expect(ENTRIES).toContain("Esta NF-e já está cadastrada no SIGESGD");
-    expect(ENTRIES).toContain("findDuplicateEntry(entries ?? [], {");
+    expect(ENTRIES).toContain("Esta nota fiscal já consta no SIGESGD.");
+    expect(ENTRIES).toContain("api.entries.checkDuplicate");
+    expect(ENTRIES).toContain("Abrir entrada existente");
+    expect(ENTRIES).toContain("if (manualDuplicate)");
   });
 
   it("§13 — AF/Processo/Empenho vindos do XML vão para os campos certos", () => {
