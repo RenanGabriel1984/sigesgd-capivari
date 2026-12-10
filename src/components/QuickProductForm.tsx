@@ -123,7 +123,10 @@ export function QuickProductForm({
           </div>
 
           <div className="grid grid-cols-1 gap-2">
-            <label className="text-sm text-muted-foreground">Unidade de medida</label>
+            <label className="text-sm text-muted-foreground">Unidade padrão do produto</label>
+            <p className="text-xs text-muted-foreground">
+              Esta unidade pertence ao cadastro do catálogo. A unidade fiscal da nota deve ser conferida separadamente no campo "Unidade na NF-e" da linha do item.
+            </p>
             <Select
               value={form.unitOfMeasure || "none"}
               onValueChange={(value) => onFormChange({ unitOfMeasure: value === "none" ? "un" : value })}
