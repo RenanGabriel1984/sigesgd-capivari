@@ -40,6 +40,7 @@ import {
 } from "@/lib/nfe-item-edit";
 import {
   manualProductAssociationPatch,
+  mapNfeUnit,
   type NfeItem,
   type ProductAssociationType,
   type ProductForMatch,
@@ -418,7 +419,7 @@ export function NfeReviewTable({
                         reconhecido: {original.unit || "—"}
                       </p>
                     )}
-                    {(!review.item.unit?.trim() || review.item.unit.trim().toUpperCase() === "OUTRO") && (
+                    {(!review.item.unit?.trim() || mapNfeUnit(review.item.unit) === "outro") && (
                       <p className="mt-1 text-[10px] text-amber-700">
                         Unidade não identificada. Confira a DANFE e informe a sigla antes de avançar.
                       </p>
