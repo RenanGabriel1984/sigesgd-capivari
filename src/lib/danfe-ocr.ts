@@ -1289,6 +1289,10 @@ function normalizeItemDescription(tokens: string[]): { description: string; ncm?
   let end = tokens.length;
   let ncm: string | undefined;
   let cst: string | undefined;
+  // Códigos de 4 dígitos lidos no fim da descrição, na ordem do documento.
+  // A DANFE imprime CST/CSOSN ANTES do CFOP: quando os DOIS aparecem, o
+  // primeiro é o CST/CSOSN e o segundo é o CFOP (que não é CST).
+  const fourDigitCodes: string[] = [];
 
   while (end > 0) {
     const token = tokens[end - 1];
@@ -1310,8 +1314,14 @@ function normalizeItemDescription(tokens: string[]): { description: string; ncm?
     if (!isTrailingColumnCode(token)) break;
     const digits = token.replace(/[.\s]/g, "");
     if (!ncm && /^\d{8}$/.test(digits)) ncm = digits;
-    if (!cst && /^\d{4}$/.test(digits)) cst = digits;
+    if (/^\d{4}$/.test(digits)) fourDigitCodes.unshift(digits);
     end--;
+  }
+
+  if (!cst && fourDigitCodes.length > 0) {
+    // Com CST/CSOSN + CFOP, o primeiro código é o CST/CSOSN. O último (CFOP)
+    // fica fora do campo `cst` — ele não é tributação do ICMS.
+    cst = fourDigitCodes[0];
   }
 
   const description = tokens
