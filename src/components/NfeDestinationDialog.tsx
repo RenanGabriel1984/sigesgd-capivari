@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MATERIAL_TYPE_LABELS, type MaterialType } from "@/lib/material-types";
 import { NO_AREA_LABEL } from "@/lib/stock-areas";
 import { formatCnpj } from "@/lib/nfe";
+import { formatIsoDateBrazilian } from "@/lib/br-validators";
 
 interface AreaOption {
   id: string;
@@ -110,7 +111,7 @@ export function NfeDestinationDialog({
             {invoiceDate && (
               <div className="flex flex-wrap gap-x-2">
                 <dt className="text-muted-foreground">Data de emissão</dt>
-                <dd className="font-mono">{invoiceDate}</dd>
+                <dd className="font-mono">{formatIsoDateBrazilian(invoiceDate)}</dd>
               </div>
             )}
             {typeof itemCount === 'number' && (
