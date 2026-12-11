@@ -1901,20 +1901,6 @@ function receiptStubEmitterName(
 }
 
 /**
- * Nome de parte (emitente/destinatário) com grau de confiança. "Aprovado" quando
- * há rótulo de seção ou CNPJ próprio da parte, ou um nome de razão social com
- * sufixo corporativo/funcional (LTDA/COMPANY/MUNICÍPIO/PREFEITURA…) no bloco
- * correto; caso contrário o candidato fica "pendente" e NUNCA é usado como nome
- * final sem evidência — isso evita que ruído de OCR (título da DANFE, lenda de
- * coluna, bairro, "UNICIPIO DE CAPTVART") vire razão social exibida.
- *
- * O criterion de "possuir CNPJ próprio no bloco" é avaliado pelo chamador:
- * quando a seção tem CNPJs distintos do emitente (destinatário) ou do destinatário
- * (emitente), a seção tem uma identidade própria e o nome candidato nela é avaliado
- * com o contexto desse CNPJ. Sem CNPJ próprio identificado, o nome é apenas um
- * rótum de seção ou ruído e fica pendente.
- */
-/**
  * Fallback conservador para a razão social do emitente no cabeçalho da DANFE.
  * No OCR real da Incotech, a linha "INCOTECH COMPANY LTDA DOCUMENTO AUXILIAR"
  * ficou antes do bloco do destinatário, mas ruídos de cabeçalho separaram o
@@ -1940,6 +1926,20 @@ function emitterNameFromHeader(lines: string[]): string | undefined {
   return undefined;
 }
 
+/**
+ * Nome de parte (emitente/destinatário) com grau de confiança. "Aprovado" quando
+ * há rótulo de seção ou CNPJ próprio da parte, ou um nome de razão social com
+ * sufixo corporativo/funcional (LTDA/COMPANY/MUNICÍPIO/PREFEITURA…) no bloco
+ * correto; caso contrário o candidato fica "pendente" e NUNCA é usado como nome
+ * final sem evidência — isso evita que ruído de OCR (título da DANFE, lenda de
+ * coluna, bairro, "UNICIPIO DE CAPTVART") vire razão social exibida.
+ *
+ * O criterion de "possuir CNPJ próprio no bloco" é avaliado pelo chamador:
+ * quando a seção tem CNPJs distintos do emitente (destinatário) ou do destinatário
+ * (emitente), a seção tem uma identidade própria e o nome candidato nela é avaliado
+ * com o contexto desse CNPJ. Sem CNPJ próprio identificado, o nome é apenas um
+ * rótum de seção ou ruído e fica pendente.
+ */
 type PartyNameEvaluation =
   | { approved: true }
   | { approved: false; reason: string };
@@ -3344,8 +3344,7 @@ type EmissionResult = { value?: string; note?: string };
   if (emitterNameFromReceiptStub) {
     notes.emitterName = "Razão social extraída do canhoto da DANFE (\"RECEBEMOS DE … OS PRODUTOS CONSTANTES DA NOTA FISCAL\") e vinculada ao CNPJ do emitente na chave válida — confira visualmente.";
     confidence.emitterName = 85;
-  }
-  else if (emitterNameFromHeader) {
+  } else if (emitterNameFromHeader) {
     notes.emitterName = "Razão social identificada no cabeçalho da DANFE e vinculada ao CNPJ confirmado pela chave de acesso — confira visualmente.";
     confidence.emitterName = 85;
   }
