@@ -52,6 +52,15 @@ type InventoryView = Doc<"inventories"> & {
   counts: InventoryCountView[];
 };
 
+type InitialLoadStatus = {
+  locked: boolean;
+  implementationDate: string;
+  entries: Array<{
+    entryNumber: string;
+    status: "draft" | "confirmed" | "reversed";
+  }>;
+};
+
 export default function Inventory() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -62,7 +71,7 @@ export default function Inventory() {
   const areas = useQuery(api.stockAreas.listActive);
   const products = useQuery(api.products.listActive);
   const categories = useQuery(api.categories.listActive);
-  const initialStatus = useQuery(api.stockSetup.getInitialLoadStatus, canInitialLoad ? {} : "skip");
+  const initialStatus = useQuery(api.stockSetup.getInitialLoadStatus, canInitialLoad ? {} : "skip") as InitialLoadStatus | undefined;
 
   const createInventory = useMutation(api.inventory.create);
   const startCounting = useMutation(api.inventory.startCounting);
@@ -579,7 +588,11 @@ export default function Inventory() {
                     <div className="flex items-start gap-3">
                       <CheckCircle className="h-6 w-6 text-emerald-600 shrink-0 mt-0.5" />
                       <div className="space-y-1">
-                        <p className="font-semibold text-foreground">Implantação inicial concluída</p>
+                        <p className="font-semibold text-foreground">
+                          {initialStatus.entries.every((entry) => entry.status === "confirmed")
+                            ? "Implantação inicial concluída"
+                            : "Implantação inicial registrada"}
+                        </p>
                         <p className="text-sm text-muted-foreground">
                           O histórico do estoque já contém uma entrada de implantação inicial. Por segurança, a rotina de carga única foi encerrada e não permite adicionar novamente quantidades ao saldo.
                         </p>
