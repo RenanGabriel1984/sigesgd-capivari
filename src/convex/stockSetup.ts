@@ -49,6 +49,32 @@ async function generateLotNumber(ctx: any, productId: string): Promise<string> {
 }
 
 /**
+ * Lista as entradas históricas de implantação inicial. A existência de uma
+ * entrada desse tipo encerra definitivamente a rotina de carga inicial,
+ * independentemente do status posterior: ajustes devem ocorrer pelos fluxos
+ * normais de entrada, saída, transferência e inventário.
+ */
+async function listInitialLoadEntries(ctx: any) {
+  const entries = await ctx.db.query("entries").collect();
+  return entries
+    .filter((entry: any) => entry.originType === "initial_inventory")
+    .sort((a: any, b: any) => a.receivedAt - b.receivedAt);
+}
+
+/** Bloqueio global e autoritativo, compartilhado por todas as rotas de carga. */
+async function assertInitialLoadNotStarted(ctx: any) {
+  const existingEntries = await listInitialLoadEntries(ctx);
+  const firstEntry = existingEntries[0];
+  if (firstEntry) {
+    throw new Error(
+      `A implantação inicial já foi registrada pela entrada ${firstEntry.entryNumber}. ` +
+        "A carga inicial é única. Registre materiais posteriores por Entrada de Material; " +
+        "use inventário apenas para conferência e ajuste auditável."
+    );
+  }
+}
+
+/**
  * Initial stock loading (implantação inicial).
  *
  * For each product/location combination:
@@ -71,6 +97,8 @@ async function performInitialLoad(
   items: Array<{ productId: string; locationId: string; quantity: number; unitOfMeasure?: string }>,
   observation: string
 ) {
+  await assertInitialLoadNotStarted(ctx);
+
   if (!items || items.length === 0) {
     throw new Error("Nenhum item informado para carga inicial");
   }
@@ -304,6 +332,8 @@ export const importInitialSheet = mutation({
   },
   handler: async (ctx, args) => {
     const { userId } = await requireAdmin(ctx);
+    // Verifica antes de criar categoria, produto, observação ou auditoria.
+    await assertInitialLoadNotStarted(ctx);
 
     if (!args.rows || args.rows.length === 0) {
       throw new Error("Nenhuma linha informada para importação");
@@ -931,32 +961,23 @@ export const hasInitialStock = query({
 });
 
 /**
- * Status da carga inicial por produto (usado pela tela de Implantação Inicial).
- * Retorna, para cada produto ativo, se ele já possui carga inicial confirmada.
+ * Status GLOBAL da rotina de implantação inicial.
+ * Não classifica o catálogo atual produto a produto: a implantação é única e
+ * permanece encerrada após o primeiro registro histórico.
  */
 export const getInitialLoadStatus = query({
   args: {},
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    const products = await ctx.db
-      .query("products")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .collect();
-    const lots = await ctx.db.query("lots").collect();
-    const entryCache = new Map<string, any>();
-
-    const result: Array<{ productId: string; loaded: boolean }> = [];
-    for (const product of products) {
-      const productLots = lots.filter((l) => l.productId === product._id);
-      const loaded = await hasInitialInventoryLot(productLots, async (entryId) => {
-        if (!entryCache.has(entryId)) {
-          entryCache.set(entryId, await ctx.db.get(entryId as any));
-        }
-        return entryCache.get(entryId);
-      });
-      result.push({ productId: product._id, loaded });
-    }
-    return result;
+    const entries = await listInitialLoadEntries(ctx);
+    return {
+      locked: entries.length > 0,
+      implementationDate: IMPLEMENTATION_STOCK_DATE,
+      entries: entries.map((entry: any) => ({
+        entryNumber: entry.entryNumber,
+        status: entry.status,
+      })),
+    };
   },
 });
 
