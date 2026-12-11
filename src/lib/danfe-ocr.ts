@@ -3038,7 +3038,7 @@ export function parseDanfeText(
   // fica no cabeçalho antes do bloco destinatário/remetente. Não confunde o
   // transportador, pois a extração é limitada ao cabeçalho e à frase padrão.
   let emitterNameFromReceiptStub = false;
-  let emitterNameFromHeader = false;
+  let emitterNameFromHeaderUsed = false;
   const emitterCnpjMatchesKey = Boolean(
     keyParts &&
     isValidCnpj(keyParts.emitterCnpjDigits) &&
@@ -3056,7 +3056,7 @@ export function parseDanfeText(
       if (evaluation.approved) {
         sections.emitente.name = headerName;
         sections.emitente._pendingNameReason = undefined;
-        emitterNameFromHeader = true;
+        emitterNameFromHeaderUsed = true;
       } else {
         sections.emitente._pendingNameReason = evaluation.reason;
       }
@@ -3344,7 +3344,7 @@ type EmissionResult = { value?: string; note?: string };
   if (emitterNameFromReceiptStub) {
     notes.emitterName = "Razão social extraída do canhoto da DANFE (\"RECEBEMOS DE … OS PRODUTOS CONSTANTES DA NOTA FISCAL\") e vinculada ao CNPJ do emitente na chave válida — confira visualmente.";
     confidence.emitterName = 85;
-  } else if (emitterNameFromHeader) {
+  } else if (emitterNameFromHeaderUsed) {
     notes.emitterName = "Razão social identificada no cabeçalho da DANFE e vinculada ao CNPJ confirmado pela chave de acesso — confira visualmente.";
     confidence.emitterName = 85;
   }
