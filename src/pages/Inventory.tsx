@@ -52,6 +52,15 @@ type InventoryView = Doc<"inventories"> & {
   counts: InventoryCountView[];
 };
 
+type InitialLoadStatus = {
+  locked: boolean;
+  implementationDate: string;
+  entries: Array<{
+    entryNumber: string;
+    status: "draft" | "confirmed" | "reversed";
+  }>;
+};
+
 export default function Inventory() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -62,7 +71,7 @@ export default function Inventory() {
   const areas = useQuery(api.stockAreas.listActive);
   const products = useQuery(api.products.listActive);
   const categories = useQuery(api.categories.listActive);
-  const initialStatus = useQuery(api.stockSetup.getInitialLoadStatus, canInitialLoad ? {} : "skip");
+  const initialStatus = useQuery(api.stockSetup.getInitialLoadStatus, canInitialLoad ? {} : "skip") as InitialLoadStatus | undefined;
 
   const createInventory = useMutation(api.inventory.create);
   const startCounting = useMutation(api.inventory.startCounting);
@@ -257,10 +266,6 @@ export default function Inventory() {
   const getDiffs = (c: InventoryCountView[]) => c.filter((ct) => ct.difference !== null && ct.difference !== undefined && ct.difference !== 0);
 
   // ─── Implantação inicial ───
-  const loadedByProduct = new Map(
-    (initialStatus ?? []).map((s) => [s.productId as string, s.loaded])
-  );
-
   const filledCount = Object.values(quantities).filter((q) => Number(q) > 0).length;
   const totalUnits = Object.values(quantities).reduce((sum, q) => sum + (Number(q) || 0), 0);
 
@@ -307,6 +312,8 @@ export default function Inventory() {
   const sheetUnknownLocations = sheetRows.filter((r) => !r.locationId).length;
 
   const handleImportSheet = async () => {
+    if (initialStatus === undefined) { toast.error("Aguarde a verificação da implantação inicial"); return; }
+    if (initialStatus.locked) { toast.error("A implantação inicial já foi registrada. Use Entrada de Material para novos recebimentos."); return; }
     if (!sheetAreaId) { toast.error("Selecione a área/subestoque da importação"); return; }
     if (sheetValidRows.length === 0) {
       toast.error("Nenhuma linha válida (verifique local e quantidade)");
@@ -338,6 +345,8 @@ export default function Inventory() {
   };
 
   const handleConfirmInitialLoad = async () => {
+    if (initialStatus === undefined) { toast.error("Aguarde a verificação da implantação inicial"); return; }
+    if (initialStatus.locked) { toast.error("A implantação inicial já foi registrada. A carga é única."); return; }
     if (!initialLocationId) { toast.error("Selecione o local de armazenamento"); return; }
     if (!initialAreaId) { toast.error("Selecione a área/subestoque"); return; }
     const items = Object.entries(quantities)
@@ -567,6 +576,47 @@ export default function Inventory() {
           {/* ═══ Implantação Inicial ═══ */}
           {canInitialLoad && (
             <TabsContent value="initial" className="space-y-4">
+              {initialStatus === undefined ? (
+                <Card>
+                  <CardContent className="py-8 text-center text-sm text-muted-foreground">
+                    Verificando o histórico da implantação inicial...
+                  </CardContent>
+                </Card>
+              ) : initialStatus.locked ? (
+                <Card className="border-emerald-200/70 bg-emerald-50/40 dark:border-emerald-900/50 dark:bg-emerald-950/10">
+                  <CardContent className="py-6 space-y-4">
+                    <div className="flex items-start gap-3">
+                      <CheckCircle className="h-6 w-6 text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <p className="font-semibold text-foreground">
+                          {initialStatus.entries.every((entry) => entry.status === "confirmed")
+                            ? "Implantação inicial concluída"
+                            : "Implantação inicial registrada"}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          O histórico do estoque já contém uma entrada de implantação inicial. Por segurança, a rotina de carga única foi encerrada e não permite adicionar novamente quantidades ao saldo.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="rounded-lg border bg-background px-4 py-3 space-y-2 text-sm">
+                      <p className="font-medium">Registro histórico da implantação</p>
+                      <p className="text-muted-foreground">Data oficial da implantação: <strong className="text-foreground">{initialStatus.implementationDate}</strong></p>
+                      {initialStatus.entries.map((entry) => (
+                        <div key={entry.entryNumber} className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium">{entry.entryNumber}</span>
+                          <Badge variant="secondary" className="text-[10px]">
+                            {entry.status === "confirmed" ? "Confirmada" : entry.status === "reversed" ? "Estornada" : "Rascunho"}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Produtos recebidos depois da implantação devem ser registrados em <strong>Entradas de Material</strong>. A consulta do estoque, as retiradas, transferências e os inventários físicos continuam disponíveis normalmente.
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <>
               <Card className="border-primary/20 bg-primary/5">
                 <CardContent className="py-4 flex gap-3 items-start">
                   <Info className="h-5 w-5 text-primary shrink-0 mt-0.5" />
@@ -646,7 +696,6 @@ export default function Inventory() {
                           </TableRow>
                         ) : (
                           products?.map((p) => {
-                            const loaded = loadedByProduct.get(p._id as string) ?? false;
                             return (
                               <TableRow key={p._id}>
                                 <TableCell>
@@ -661,17 +710,12 @@ export default function Inventory() {
                                     min="0"
                                     className="w-24 h-8 mx-auto text-sm"
                                     placeholder="0"
-                                    disabled={loaded}
                                     value={quantities[p._id as string] ?? ""}
                                     onChange={(e) => setQuantities((prev) => ({ ...prev, [p._id as string]: e.target.value }))}
                                   />
                                 </TableCell>
                                 <TableCell>
-                                  {loaded ? (
-                                    <Badge variant="secondary" className="text-[10px]">Carga confirmada</Badge>
-                                  ) : (
-                                    <Badge variant="outline" className="text-[10px] text-muted-foreground">Pendente</Badge>
-                                  )}
+                                  <Badge variant="outline" className="text-[10px] text-muted-foreground">Aguardando implantação</Badge>
                                 </TableCell>
                               </TableRow>
                             );
@@ -689,7 +733,9 @@ export default function Inventory() {
                   </div>
                 </CardContent>
               </Card>
-            </TabsContent>
+                            </>
+              )}
+</TabsContent>
           )}
         </Tabs>
 

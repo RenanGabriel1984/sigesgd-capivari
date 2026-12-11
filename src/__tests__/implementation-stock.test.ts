@@ -141,11 +141,11 @@ describe("SI — ajuste não altera saldo, lotes nem movimentações", () => {
     expect(body).toContain('action: "update"');
   });
 
-  it("SI-12: carga inicial continua sendo protegida contra duplicação", () => {
+  it("SI-12: carga inicial mantém a proteção adicional por lote", () => {
     const src = read("convex/stockSetup.ts");
     expect(src).toContain("hasInitialInventoryLot");
     const body = functionBody(src, "async function performInitialLoad(");
-    expect(body).toContain("já possui carga inicial confirmada");
+    expect(body).toContain("hasInitialInventoryLot");
   });
 });
 
@@ -165,5 +165,51 @@ describe("SI — interface exibe o estoque de implantação", () => {
     const src = read("pages/Entries.tsx");
     expect(src).toContain("IMPLEMENTATION_STOCK_DATE");
     expect(src).toContain("Estoque de implantação");
+  });
+
+  it("SI-19: Implantação Inicial mostra o encerramento e a entrada histórica", () => {
+    const src = read("pages/Inventory.tsx");
+    expect(src).toContain("initialStatus.locked");
+    expect(src).toContain("Implantação inicial concluída");
+    expect(src).toContain("initialStatus.implementationDate");
+    expect(src).toContain("initialStatus.entries.map");
+    expect(src).not.toContain("loadedByProduct");
+  });
+});
+
+
+describe("SI — bloqueio global da implantação inicial", () => {
+  it("SI-15: qualquer entrada histórica initial_inventory encerra a rotina única", () => {
+    const src = read("convex/stockSetup.ts");
+    const body = functionBody(src, "async function listInitialLoadEntries(");
+    expect(body).toContain('entry.originType === "initial_inventory"');
+    expect(body).not.toContain('entry.status === "confirmed"');
+    const guard = functionBody(src, "async function assertInitialLoadNotStarted(");
+    expect(guard).toContain("listInitialLoadEntries(ctx)");
+    expect(guard).toContain("A implantação inicial já foi registrada");
+  });
+
+  it("SI-16: carga manual passa pelo bloqueio global no núcleo compartilhado", () => {
+    const src = read("convex/stockSetup.ts");
+    const body = functionBody(src, "async function performInitialLoad(");
+    expect(body).toContain("await assertInitialLoadNotStarted(ctx)");
+  });
+
+  it("SI-17: importação bloqueia antes de criar/alterar categorias ou produtos", () => {
+    const src = read("convex/stockSetup.ts");
+    const body = convexFunctionBody(src, "export const importInitialSheet = mutation({");
+    const guardIndex = body.indexOf("await assertInitialLoadNotStarted(ctx)");
+    const categoryWriteIndex = body.indexOf('ctx.db.insert("categories"');
+    expect(guardIndex).toBeGreaterThanOrEqual(0);
+    expect(categoryWriteIndex).toBeGreaterThan(guardIndex);
+  });
+
+  it("SI-18: query retorna estado global e número da entrada histórica", () => {
+    const src = read("convex/stockSetup.ts");
+    const body = convexFunctionBody(src, "export const getInitialLoadStatus = query({");
+    expect(body).toContain("listInitialLoadEntries(ctx)");
+    expect(body).toContain("locked: entries.length > 0");
+    expect(body).toContain("entryNumber: entry.entryNumber");
+    expect(body).toContain("IMPLEMENTATION_STOCK_DATE");
   });
 });
