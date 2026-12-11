@@ -2,10 +2,10 @@
  * Rodada 30 — correção direcionada do OCR da DANFE (caso real Incotech NF-e 3018).
  *
  * ATENÇÃO — LIMITAÇÃO DESTE TESTE:
- *   O canvas abaixo é MONTADO À MÃO a partir da conferência visual do PDF
- *   original. Ele NÃO é texto produzido pelo OCR do PDF. O teste cobre o
- *   parser (identificação das partes e do item), não a qualidade da leitura
- *   óptica do arquivo original.
+ *   O texto abaixo é a LEITURA DA IMAGEM da DANFE original (página de cabeça
+ *   para baixo, 180°), feita à mão a partir do documento. Ele NÃO é a saída do
+ *   Tesseract sobre o PDF. O teste cobre o parser (identificação das partes e
+ *   do item), não a qualidade da leitura óptica automática.
  *
  * Cobre:
  *  - identificação das partes (emitente 22.816.315/0001-44, destinatário
@@ -29,35 +29,73 @@ const GRUPOS = "4226 1022 8163 1500 0144 5500 1000 0030 1813 4230 4513";
 const CHAVE = "42261022816315000144550010000030181342304513";
 
 describe("R30 — Incotech NF-e 3018: identificação das partes", () => {
+  // Texto lido da imagem da DANFE original da NF-e 3018 (documento digitalizado
+  // de cabeça para baixo; a leitura usa a orientação correta, 180°).
   const CANVAS = [
+    "INCOTECH COMPANY LTDA",
+    "CNPJ/CPF 22.816.315/0001-44",
+    "RUA RUI BARBOSA, 263, SALA 01 - CENTRO",
+    "Tubarão - SC - CEP: 88701-600",
     "DANFE",
-    "DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRONICA",
+    "DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRÔNICA",
     "Nº 000003018",
     "SÉRIE 001",
-    "MODELO 55",
-    "DATA DE EMISSÃO 26/10/2026",
+    "FOLHA 1/1",
     "CHAVE DE ACESSO",
     GRUPOS,
-    "NOME / RAZÃO SOCIAL  da Nota Fiscal Eletronica SAIDA",
-    "CNPJ/CPF  22.816.315/0001-44",
-    "INCOTECH COMPANY LTDA",
-    "RUA RUI BARBOSA, 263 - SALA 01 - CENTRO",
-    "Tubarao - SC - CEP: 88701-600",
-    "DESTINATARIO / REMETENTE",
-    "NOME/RAZAO SOCIAL",
+    "NATUREZA DA OPERAÇÃO",
+    "Venda de mercadorias / Produtos",
+    "PROTOCOLO DE AUTORIZAÇÃO DE USO",
+    "24226051595868 26/10/2026 15:41:32",
+    "INSCRIÇÃO ESTADUAL 257690609",
+    "DESTINATÁRIO / REMETENTE",
+    "NOME / RAZÃO SOCIAL",
     "MUNICIPIO DE CAPIVARI",
-    "CNPJ/CPF: 44,723.674/0001-90",
+    "CNPJ/CPF 44.723.674/0001-90",
+    "DATA DE EMISSÃO",
+    "26/10/2026",
+    "ENDEREÇO",
+    "RUA",
+    "BAIRRO / DISTRITO",
+    "CENTRO",
+    "CEP 13360-023",
+    "DATA DA SAÍDA / ENTRADA",
+    "26/10/2026",
+    "MUNICÍPIO",
+    "Capivari",
+    "UF",
+    "SP",
+    "INSCRIÇÃO ESTADUAL 1934929279",
+    "HORA DE SAÍDA / ENTRADA",
+    "15:39:12",
+    "FATURA / DUPLICATA",
+    "01",
+    "26/10/2026",
+    "794,10",
+    "CÁLCULO DO IMPOSTO",
+    "VALOR TOTAL DOS PRODUTOS",
+    "794,10",
+    "VALOR TOTAL DA NOTA",
+    "794,10",
     "TRANSPORTADOR / VOLUMES TRANSPORTADOS",
     "NOME / RAZÃO SOCIAL",
     "COOPEX",
-    "CNPJ: 38.306.164/0001-14",
-    "DADOS DOS PRODUTOS / SERVICOS",
-    "CODIGO DESCRICAO NCM/SH CSOSN CFOP UNID QUANT VU VT",
-    "1 231071 KIT TECLADO E MOUSE USB SLIM CHOCOLATE VINIK - SC100 84716053 0102 6102 PC 15 52,94 794,10",
-    "VALOR TOTAL DA NF-e",
-    "794,10",
-    "DADOS ADICIONAIS",
-    "AF: 2471/2026",
+    "FRETE POR CONTA",
+    "0-EMITENTE",
+    "CNPJ/CPF 38.306.164/0001-14",
+    "MUNICÍPIO",
+    "Tubarão",
+    "UF",
+    "SC",
+    "INSCRIÇÃO ESTADUAL 250662461",
+    "PESO BRUTO 9,800",
+    "PESO LÍQUIDO 0,000",
+    "DADOS DOS PRODUTOS / SERVIÇOS",
+    "CÓDIGO DESCRIÇÃO DOS PRODUTOS/SERVIÇOS NCM/SH CSOSN CFOP UNID QUANT VALOR UNITÁRIO VALOR TOTAL BASE CÁLC. ICMS VALOR ICMS VALOR IPI ALÍQUOTA ICMS VALOR APROX. TRIB",
+    "231071 KIT TECLADO E MOUSE USB SLIM CHOCOLATE VINIK - SC100 84716053 0102 6102 PC 15 52,9400 794,10 0,00 0,00 0,00 0,00 0",
+    "INFORMAÇÕES COMPLEMENTARES",
+    "AF 2471/2026",
+    "Valor Total: R$ 794,10 (Setecentos e noventa e quatro reais e dez centavos)",
   ].join("\n");
 
   it("valida a chave de acesso", () => {
@@ -76,7 +114,7 @@ describe("R30 — Incotech NF-e 3018: identificação das partes", () => {
     const parsed = parseDanfeText(CANVAS);
     expect(parsed.emitterCnpj).toBe("22.816.315/0001-44");
     expect(parsed.emitterName).toBe("INCOTECH COMPANY LTDA");
-    expect(parsed.emitterName).not.toMatch(/Nota Fiscal Eletronica/i);
+    expect(parsed.emitterName).not.toMatch(/Nota Fiscal Eletr[oô]nica/i);
   });
 
   it("destinatário: CNPJ vinculado ao bloco MUNICIPIO DE CAPIVARI", () => {
