@@ -1914,9 +1914,10 @@ function emitterNameFromHeader(lines: string[]): string | undefined {
   const headerLines = boundary >= 0 ? lines.slice(0, boundary) : lines.slice(0, 20);
 
   for (const line of headerLines) {
-    // Só considerar linhas com marcadores de cabeçalho que tenham sido colados
-    // ao nome. Isso exclui o canhoto "RECEBEMOS DE ...", tratado separadamente.
-    if (!/DOCUMENTO\s+AUXILIAR|DE\s+NOTA\s+FISCAL|NOTA\s+FISCAL/i.test(line)) continue;
+    // O canhoto "RECEBEMOS DE ..." tem parser próprio e nunca é uma linha
+    // de nome no cabeçalho. Os demais candidatos corporativos do cabeçalho
+    // permanecem disponíveis, mesmo quando o OCR não leu o título da DANFE.
+    if (/RECEBEMOS\s+DE\b/i.test(line)) continue;
     const cleaned = line
       .trim()
       .replace(/^[|!'"\\`~*^=;:,.+\-]+\s*/, "")
