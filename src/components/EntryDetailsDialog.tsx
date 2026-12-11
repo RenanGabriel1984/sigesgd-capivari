@@ -114,11 +114,12 @@ export function EntryDetailsDialog({ entryId, onClose }: {
                       ? MATERIAL_TYPE_LABELS[entry.materialType as MaterialType] ?? entry.materialType
                       : "Não informado"}
                   />
-                  <DetailField label="Recebida em" value={new Date(entry.receivedAt).toLocaleString("pt-BR")} />
+                  <DetailField label="Recebimento físico" value={new Date(entry.receivedAt).toLocaleDateString("pt-BR")} />
                   <DetailField label="Data de emissão da NF-e:" value={entry.invoiceDate ? formatIsoDateBrazilian(entry.invoiceDate) : "—"} />
                   <DetailField label="Área padrão da entrada" value={entry.area?.name ?? "Sem área padrão (área definida por item)"} />
                   <DetailField label="Registrada por" value={entry.responsible?.name ?? "—"} />
-                  <DetailField label="Criada em" value={entry.createdAt ? new Date(entry.createdAt).toLocaleString("pt-BR") : "—"} />
+                  <DetailField label="Registrada no sistema em" value={entry.createdAt ? new Date(entry.createdAt).toLocaleString("pt-BR") : "—"} />
+                  <DetailField label="Estoque atualizado em" value={entry.confirmedAt ? new Date(entry.confirmedAt).toLocaleString("pt-BR") : entry.status === "confirmed" ? "Horário não disponível neste registro histórico" : "Ainda não confirmado"} />
                   <DetailField label="Atualizada em" value={entry.updatedAt ? new Date(entry.updatedAt).toLocaleString("pt-BR") : "—"} />
                 </dl>
               </section>
