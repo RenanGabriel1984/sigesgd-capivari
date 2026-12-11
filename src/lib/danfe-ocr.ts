@@ -1914,6 +1914,9 @@ function emitterNameFromHeader(lines: string[]): string | undefined {
   const headerLines = boundary >= 0 ? lines.slice(0, boundary) : lines.slice(0, 20);
 
   for (const line of headerLines) {
+    // Só considerar linhas com marcadores de cabeçalho que tenham sido colados
+    // ao nome. Isso exclui o canhoto "RECEBEMOS DE ...", tratado separadamente.
+    if (!/DOCUMENTO\s+AUXILIAR|DE\s+NOTA\s+FISCAL|NOTA\s+FISCAL/i.test(line)) continue;
     const cleaned = line
       .trim()
       .replace(/^[|!'"\\`~*^=;:,.+\-]+\s*/, "")
@@ -3046,23 +3049,13 @@ export function parseDanfeText(
     digitsFromOcr(sections.emitente.cnpj) === keyParts.emitterCnpjDigits
   );
 
-  // Quando o OCR regional desloca o cabeçalho para depois do bloco de partes,
-  // a razão social pode ficar longe do CNPJ na sequência linear. O fallback é
-  // seguro apenas com a chave válida confirmando o CNPJ do emitente.
-  if (!sections.emitente.name && emitterCnpjMatchesKey) {
-    const headerName = emitterNameFromHeader(lines);
-    if (headerName) {
-      const evaluation = evaluatePartyName(headerName, "emitente", undefined, lines, true);
-      if (evaluation.approved) {
-        sections.emitente.name = headerName;
-        sections.emitente._pendingNameReason = undefined;
-        emitterNameFromHeaderUsed = true;
-      } else {
-        sections.emitente._pendingNameReason = evaluation.reason;
-      }
-    }
-  }
-  if (!sections.emitente.name && emitterCnpjMatchesKey) {
+  // O fallback do canhoto tem precedência quando uma linha próxima ao CNPJ
+  // foi capturada inteira começando por "RECEBEMOS DE". O nome limpo do canhoto
+  // substitui apenas esse resíduo — nunca um nome empresarial já válido.
+  if (
+    emitterCnpjMatchesKey &&
+    (!sections.emitente.name || /^RECEBEMOS\s+DE\b/i.test(sections.emitente.name))
+  ) {
     const receiptName = receiptStubEmitterName(lines);
     if (receiptName) {
       const evaluation = evaluatePartyName(
@@ -3076,6 +3069,30 @@ export function parseDanfeText(
         sections.emitente.name = receiptName.name;
         sections.emitente._pendingNameReason = undefined;
         emitterNameFromReceiptStub = true;
+      } else {
+        sections.emitente._pendingNameReason = evaluation.reason;
+      }
+    }
+  }
+
+  // O cabeçalho só pode substituir um nome ausente ou contaminado por rótulos
+  // explícitos da própria DANFE. Nomes empresariais válidos não são sobrescritos.
+  const currentEmitterName = sections.emitente.name ?? "";
+  const currentNameIsHeaderArtifact =
+    /^i\s+RR[.\s]/i.test(currentEmitterName) ||
+    /DOCUMENTO\s+AUXILIAR|DE\s+NOTA\s+FISCAL/i.test(currentEmitterName);
+  if (
+    emitterCnpjMatchesKey &&
+    (!currentEmitterName || currentNameIsHeaderArtifact)
+  ) {
+    const headerName = emitterNameFromHeader(lines);
+    if (headerName) {
+      const evaluation = evaluatePartyName(headerName, "emitente", undefined, lines, true);
+      if (evaluation.approved) {
+        sections.emitente.name = headerName;
+        sections.emitente._pendingNameReason = undefined;
+        emitterNameFromHeaderUsed = true;
+        emitterNameFromReceiptStub = false;
       } else {
         sections.emitente._pendingNameReason = evaluation.reason;
       }
