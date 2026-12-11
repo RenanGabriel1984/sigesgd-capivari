@@ -1311,6 +1311,16 @@ function normalizeItemDescription(tokens: string[]): { description: string; ncm?
       continue;
     }
 
+    // Defeito observado no Tesseract da Incotech 3018: o colchete inicial de
+    // [0102] foi lido como "1", produzindo "10102]". Só recupera esse padrão
+    // exato na cauda fiscal da linha; não normaliza números arbitrários.
+    const ocrBracketedCst = token.match(/^1(\d{4})\]$/);
+    if (ocrBracketedCst) {
+      if (!cst) cst = ocrBracketedCst[1];
+      end--;
+      continue;
+    }
+
     if (!isTrailingColumnCode(token)) break;
     const digits = token.replace(/[.\s]/g, "");
     if (!ncm && /^\d{8}$/.test(digits)) ncm = digits;
@@ -1552,7 +1562,10 @@ const UF_LIST = new Set([
  *     reconhecido (fica pendente para conferência manual).
  */
 function findCnpjCandidates(line: string): Array<{ raw: string; formatted: string }> {
-  if (longestDigitRun(line) >= LONG_DIGIT_RUN) return [];
+  // Sequências longas continuam protegidas contra fragmentos da chave/protocolo.
+  // Exceção estreita: um CNPJ COMPLETAMENTE PONTUADO, com DV válido, pode estar
+  // seguido de data na mesma linha do OCR (ex.: 44,723.674/0001-90 26/10/2026).
+  const hasLongNumericRun = longestDigitRun(line) >= LONG_DIGIT_RUN;
 
   const found: Array<{ raw: string; formatted: string }> = [];
   const seen = new Set<string>();
@@ -1575,11 +1588,19 @@ function findCnpjCandidates(line: string): Array<{ raw: string; formatted: strin
     "g",
   );
   for (const match of line.matchAll(masked)) {
-    if (match.index !== undefined) push(match[0], match.index);
+    if (match.index === undefined) continue;
+    // Em uma linha numérica longa, só aceitamos CNPJ com máscara explícita.
+    // Fragmentos de chave agrupada em espaços não passam por esta exceção.
+    if (hasLongNumericRun && !cnpjHasPunctuation(match[0])) continue;
+    push(match[0], match.index);
   }
 
-  for (const match of line.matchAll(/\d{14}/g)) {
-    if (match.index !== undefined) push(match[0], match.index);
+  // Sequências de 14 dígitos sem máscara são aceitas apenas fora de linhas
+  // numéricas longas, nas quais poderiam ser um fragmento de chave/protocolo.
+  if (!hasLongNumericRun) {
+    for (const match of line.matchAll(/\d{14}/g)) {
+      if (match.index !== undefined) push(match[0], match.index);
+    }
   }
 
   return found;
@@ -1893,6 +1914,32 @@ function receiptStubEmitterName(
  * com o contexto desse CNPJ. Sem CNPJ próprio identificado, o nome é apenas um
  * rótum de seção ou ruído e fica pendente.
  */
+/**
+ * Fallback conservador para a razão social do emitente no cabeçalho da DANFE.
+ * No OCR real da Incotech, a linha "INCOTECH COMPANY LTDA DOCUMENTO AUXILIAR"
+ * ficou antes do bloco do destinatário, mas ruídos de cabeçalho separaram o
+ * nome do CNPJ por mais de 12 linhas. O recorte de cabeçalho pode ser associado
+ * ao emitente somente quando a chave válida confirma o CNPJ do emitente.
+ */
+function emitterNameFromHeader(lines: string[]): string | undefined {
+  const boundary = lines.findIndex((line) =>
+    /DESTINAT[ÁA]RIO|REMETENTE|TRANSPORTADOR/i.test(line),
+  );
+  const headerLines = boundary >= 0 ? lines.slice(0, boundary) : lines.slice(0, 20);
+
+  for (const line of headerLines) {
+    const cleaned = line
+      .trim()
+      .replace(/^[|!'"\\`~*^=;:,.+\-]+\s*/, "")
+      .replace(/^(?:[iIl|!]\s+)?RR[.\s]+/i, "")
+      .replace(/\s+(?:DOCUMENTO\s+AUXILIAR\b|DE\s+NOTA\s+FISCAL\b|NOTA\s+FISCAL\b).*$/i, "")
+      .trim();
+    const candidate = nameFromText(cleaned);
+    if (candidate && CORPORATE_HINT.test(candidate)) return candidate;
+  }
+  return undefined;
+}
+
 type PartyNameEvaluation =
   | { approved: true }
   | { approved: false; reason: string };
@@ -2991,12 +3038,30 @@ export function parseDanfeText(
   // fica no cabeçalho antes do bloco destinatário/remetente. Não confunde o
   // transportador, pois a extração é limitada ao cabeçalho e à frase padrão.
   let emitterNameFromReceiptStub = false;
+  let emitterNameFromHeader = false;
   const emitterCnpjMatchesKey = Boolean(
     keyParts &&
     isValidCnpj(keyParts.emitterCnpjDigits) &&
     sections.emitente.cnpj &&
     digitsFromOcr(sections.emitente.cnpj) === keyParts.emitterCnpjDigits
   );
+
+  // Quando o OCR regional desloca o cabeçalho para depois do bloco de partes,
+  // a razão social pode ficar longe do CNPJ na sequência linear. O fallback é
+  // seguro apenas com a chave válida confirmando o CNPJ do emitente.
+  if (!sections.emitente.name && emitterCnpjMatchesKey) {
+    const headerName = emitterNameFromHeader(lines);
+    if (headerName) {
+      const evaluation = evaluatePartyName(headerName, "emitente", undefined, lines, true);
+      if (evaluation.approved) {
+        sections.emitente.name = headerName;
+        sections.emitente._pendingNameReason = undefined;
+        emitterNameFromHeader = true;
+      } else {
+        sections.emitente._pendingNameReason = evaluation.reason;
+      }
+    }
+  }
   if (!sections.emitente.name && emitterCnpjMatchesKey) {
     const receiptName = receiptStubEmitterName(lines);
     if (receiptName) {
@@ -3278,6 +3343,10 @@ type EmissionResult = { value?: string; note?: string };
   if (emitter.name && confidence.emitterName === undefined) confidence.emitterName = 80;
   if (emitterNameFromReceiptStub) {
     notes.emitterName = "Razão social extraída do canhoto da DANFE (\"RECEBEMOS DE … OS PRODUTOS CONSTANTES DA NOTA FISCAL\") e vinculada ao CNPJ do emitente na chave válida — confira visualmente.";
+    confidence.emitterName = 85;
+  }
+  else if (emitterNameFromHeader) {
+    notes.emitterName = "Razão social identificada no cabeçalho da DANFE e vinculada ao CNPJ confirmado pela chave de acesso — confira visualmente.";
     confidence.emitterName = 85;
   }
   if (receiver.name) confidence.receiverName = 80;
