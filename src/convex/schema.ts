@@ -592,6 +592,9 @@ const schema = defineSchema(
       status: v.union(
         v.literal("draft"), v.literal("confirmed"), v.literal("reversed")
       ),
+      // Instante em que a entrada efetivamente passou a compor o estoque.
+      // Ausente nos registros históricos anteriores a esta rastreabilidade.
+      confirmedAt: v.optional(v.number()),
       // ── Classificação da entrada (histórica, preservada) ──
       materialType: v.optional(materialTypeValidator),
       // ── Área/Subestoque de destino (ESCOLHA do usuário; o fornecedor e a
