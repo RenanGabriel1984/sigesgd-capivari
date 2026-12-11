@@ -1311,7 +1311,7 @@ function normalizeItemDescription(tokens: string[]): { description: string; ncm?
       continue;
     }
 
-    // Defeito observado no Tesseract da Incotech 3018: o colchete inicial de
+    // Defeito observado no Tesseract em uma DANFE real: o colchete inicial de
     // [0102] foi lido como "1", produzindo "10102]". Só recupera esse padrão
     // exato na cauda fiscal da linha; não normaliza números arbitrários.
     const ocrBracketedCst = token.match(/^1(\d{4})\]$/);
@@ -1902,7 +1902,7 @@ function receiptStubEmitterName(
 
 /**
  * Fallback conservador para a razão social do emitente no cabeçalho da DANFE.
- * No OCR real da Incotech, a linha "INCOTECH COMPANY LTDA DOCUMENTO AUXILIAR"
+ * No OCR real de uma DANFE, a linha "INCOTECH COMPANY LTDA DOCUMENTO AUXILIAR"
  * ficou antes do bloco do destinatário, mas ruídos de cabeçalho separaram o
  * nome do CNPJ por mais de 12 linhas. O recorte de cabeçalho pode ser associado
  * ao emitente somente quando a chave válida confirma o CNPJ do emitente.
