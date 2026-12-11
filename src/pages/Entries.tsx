@@ -380,7 +380,7 @@ function EntriesPage() {
   const [nfNumber, setNfNumber] = useState("");
   const [series, setSeries] = useState("001");
   const [invoiceDate, setInvoiceDate] = useState("");
-  const [receivedDate, setReceivedDate] = useState(todayAsInputDate);
+  const [receivedDate, setReceivedDate] = useState("");
   const [manualOriginType, setManualOriginType] = useState<ManualEntryOrigin | "">("");
   const [manualOriginDescription, setManualOriginDescription] = useState("");
   const [manualDocumentStorageId, setManualDocumentStorageId] = useState("");
@@ -536,7 +536,7 @@ function EntriesPage() {
     setNfNumber("");
     setSeries("001");
     setInvoiceDate("");
-    setReceivedDate(todayAsInputDate());
+    setReceivedDate("");
     setManualOriginType("");
     setManualOriginDescription("");
     setManualDocumentStorageId("");
