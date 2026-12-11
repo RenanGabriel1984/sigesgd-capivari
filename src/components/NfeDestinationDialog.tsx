@@ -26,6 +26,9 @@ interface NfeDestinationDialogProps {
   invoiceNumber?: string | null;
   /** Data de emissão da NF-e (informativa na conferência) */
   invoiceDate?: string | null;
+  /** Documentos originais efetivamente fornecidos nesta importação. */
+  hasImportedXml?: boolean;
+  hasDanfePdf?: boolean;
   /** Quantidade de itens conferidos na NF-e */
   itemCount?: number;
   /** Data efetiva em que os materiais chegaram à Prefeitura. */
@@ -57,6 +60,8 @@ export function NfeDestinationDialog({
   supplierCnpj,
   invoiceNumber,
   invoiceDate,
+  hasImportedXml = false,
+  hasDanfePdf = false,
   itemCount,
   receivedDate,
   onReceivedDateChange,
@@ -172,15 +177,24 @@ export function NfeDestinationDialog({
             <p className="text-xs font-medium">Documentos da NF-e</p>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-muted-foreground">XML da NF-e (fonte estruturada dos itens)</span>
-              <span className="font-medium text-primary">Importado</span>
+              <span className={hasImportedXml ? "font-medium text-primary" : "text-muted-foreground"}>
+                {hasImportedXml ? "Importado" : "Não fornecido"}
+              </span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-muted-foreground">DANFE PDF (comprovação visual)</span>
-              <span className="text-muted-foreground">anexe em Documentos da NF-e, no passo de localização</span>
+              <span className={hasDanfePdf ? "font-medium text-primary" : "text-muted-foreground"}>
+                {hasDanfePdf ? "Fornecido para anexação" : "Não fornecido"}
+              </span>
             </div>
             <p className="text-[10px] text-muted-foreground">
-              O XML permanece como fonte dos itens e o PDF fica vinculado à MESMA entrada — os dois documentos
-              andam juntos, sem duplicar arquivos nem criar uma segunda entrada.
+              {hasImportedXml && hasDanfePdf
+                ? "O XML e o PDF serão vinculados à MESMA entrada, sem duplicar arquivos nem criar uma segunda entrada."
+                : hasImportedXml
+                  ? "O XML foi importado como fonte estruturada. Nenhum PDF DANFE foi fornecido nesta operação."
+                  : hasDanfePdf
+                    ? "O PDF da DANFE foi fornecido e será vinculado à mesma entrada. Nenhum XML foi importado nesta operação."
+                    : "Nenhum XML ou PDF original foi fornecido nesta operação."}
             </p>
           </div>
 
