@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { isValidLocalDateInput } from "@/lib/entry-dates";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MATERIAL_TYPE_LABELS, type MaterialType } from "@/lib/material-types";
 import { NO_AREA_LABEL } from "@/lib/stock-areas";
@@ -25,6 +27,9 @@ interface NfeDestinationDialogProps {
   invoiceDate?: string | null;
   /** Quantidade de itens conferidos na NF-e */
   itemCount?: number;
+  /** Data efetiva em que os materiais chegaram à Prefeitura. */
+  receivedDate: string;
+  onReceivedDateChange: (value: string) => void;
   /**
    * Classificação já confirmada em uma abertura anterior (reentrada).
    * `null` significa "ainda não escolhido" — a tela NUNCA pré-seleciona
@@ -32,7 +37,7 @@ interface NfeDestinationDialogProps {
    */
   initialMaterialType?: MaterialType | null;
   initialAreaId?: string;
-  onConfirm: (materialType: MaterialType, areaId: string) => void;
+  onConfirm: (materialType: MaterialType, areaId: string, receivedDate: string) => void;
 }
 
 /**
@@ -52,6 +57,8 @@ export function NfeDestinationDialog({
   invoiceNumber,
   invoiceDate,
   itemCount,
+  receivedDate,
+  onReceivedDateChange,
   initialMaterialType = null,
   initialAreaId = "",
   onConfirm,
@@ -113,6 +120,20 @@ export function NfeDestinationDialog({
               </div>
             )}
           </dl>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="nfe-received-date">Data de recebimento físico *</Label>
+            <Input
+              id="nfe-received-date"
+              type="date"
+              required
+              value={receivedDate}
+              onChange={(event) => onReceivedDateChange(event.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Informe o dia em que os materiais chegaram à Prefeitura. Não use a data de emissão da NF-e nem a data de lançamento no sistema.
+            </p>
+          </div>
 
           <div>
             <Label className="text-xs">Tipo de material *</Label>
@@ -180,10 +201,10 @@ export function NfeDestinationDialog({
         <DialogFooter className="gap-2 sm:gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button
-            disabled={!materialType}
+            disabled={!materialType || !isValidLocalDateInput(receivedDate)}
             onClick={() => {
               if (!materialType) return;
-              onConfirm(materialType, areaId);
+              onConfirm(materialType, areaId, receivedDate);
             }}
           >
             Confirmar destino e registrar
