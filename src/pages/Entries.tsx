@@ -115,6 +115,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { validateNfeAfReview } from "@/lib/nfe-purchase-validation";
 import { validateManualEntryDraft } from "@/lib/manual-entry-validation";
+import { isValidLocalDateInput, localDateInputToTimestamp } from "@/lib/entry-dates";
 
 /** Origem DANFE/OCR registrada na entrada confirmada (§15). */
 const DANFE_SOURCE_OBSERVATION =
@@ -410,6 +411,9 @@ function EntriesPage() {
   const [nfeAfNotApplicable, setNfeAfNotApplicable] = useState(false);
   const [nfeProcessNumber, setNfeProcessNumber] = useState("");
   const [nfeEmpenhoNumber, setNfeEmpenhoNumber] = useState("");
+  // Data física do recebimento (não confundir com emissão ou registro no sistema).
+  // Vazia por padrão: o operador precisa informar a data real.
+  const [nfeReceivedDate, setNfeReceivedDate] = useState("");
   const [nfeObservation, setNfeObservation] = useState("");
   const [nfeItems, setNfeItems] = useState<NfeReviewRow[]>([]);
   const [danfeFile, setDanfeFile] = useState<File | null>(null);
@@ -566,6 +570,7 @@ function EntriesPage() {
     try {
       const parsed = parseNfeXml(await file.text());
       setNfe(parsed);
+      setNfeReceivedDate("");
       setSourceLabel("XML");
       setNfeAccessKey(digitsOnly(parsed.accessKey ?? ""));
       setNfeAfNumber(parsed.afNumber ?? "");
@@ -632,6 +637,7 @@ function EntriesPage() {
       })),
     };
     setNfe(parsedNfe);
+    setNfeReceivedDate("");
     setSourceLabel("DANFE/OCR");
     setNfeAccessKey(parsedNfe.accessKey);
     setNfeAfNumber(parsedNfe.afNumber ?? "");
@@ -754,10 +760,16 @@ function EntriesPage() {
   const handleDestinationConfirm = (
     materialType: MaterialType,
     areaId: string,
+    receivedDate: string,
   ) => {
+    if (!isValidLocalDateInput(receivedDate)) {
+      toast.error("Informe uma data válida de recebimento físico.");
+      return;
+    }
+    setNfeReceivedDate(receivedDate);
     setNfeDestination({ materialType, areaId });
     setDestinationOpen(false);
-    void handleConfirmImport({ materialType, areaId });
+    void handleConfirmImport({ materialType, areaId }, receivedDate);
   };
 
   /** Volta do resumo para a conferência — estado preservado integralmente. */
@@ -924,7 +936,10 @@ function EntriesPage() {
    * • Material permanente: cria o rascunho e abre as unidades patrimoniais —
    *   o estoque só muda em `entries.confirm`.
    */
-  const handleConfirmImport = async (destination?: NfeDestination) => {
+  const handleConfirmImport = async (
+    destination?: NfeDestination,
+    receivedDateOverride?: string,
+  ) => {
     if (nfeConfirming) return;
     const afReview = validateNfeAfReview(nfeAfNumber, nfeAfNotApplicable);
     if (!afReview.ok) {
@@ -982,6 +997,14 @@ function EntriesPage() {
     // estado persistido), nunca por um default.
     const effectiveMaterialType =
       destinationOverride?.materialType ?? nfeDestination.materialType;
+    const receivedAtTimestamp = localDateInputToTimestamp(
+      receivedDateOverride ?? nfeReceivedDate,
+    );
+    if (!nfeDraft && destinationOverride && receivedAtTimestamp === null) {
+      setDestinationOpen(true);
+      toast.error("Informe a data real do recebimento físico antes de registrar a entrada.");
+      return;
+    }
 
     // D3: o rascunho nasce dos itens REVISADOS na conferência.
     const reviewedNfe = nfeWithReviewedItems(nfe, nfeItems);
@@ -1049,7 +1072,9 @@ function EntriesPage() {
           await confirmEntry({ entryId: entryId as any });
         },
         payload: {
-          receivedAt: Date.now(),
+          // A data física vem do operador; o horário de criação é gravado
+          // separadamente pelo backend em createdAt.
+          receivedAt: receivedAtTimestamp ?? Date.now(),
           originType: "purchase",
           supplierId: (nfeSupplierId || undefined) as any,
           invoiceNumber: draft.invoiceNumber || undefined,
@@ -1108,6 +1133,7 @@ function EntriesPage() {
       setNfeOpen(false);
       setNfeStep("products");
       setNfe(EMPTY_NFE);
+      setNfeReceivedDate("");
       setNfeItems([]);
       setDanfeFile(null);
       setNfeXmlFile(null);
@@ -1149,7 +1175,8 @@ function EntriesPage() {
       );
       return;
     }
-    if (!receivedDate || !Number.isFinite(new Date(`${receivedDate}T12:00:00`).getTime())) {
+    const manualReceivedAt = localDateInputToTimestamp(receivedDate);
+    if (manualReceivedAt === null) {
       toast.error("Informe uma data válida de recebimento.");
       return;
     }
@@ -1195,7 +1222,7 @@ function EntriesPage() {
           await confirmEntry({ entryId: entryId as any });
         },
         payload: {
-          receivedAt: new Date(`${receivedDate}T12:00:00`).getTime(),
+          receivedAt: manualReceivedAt,
           originType: manualOriginType,
           supplierId: (selectedSupplier?._id || undefined) as any,
           invoiceNumber:
@@ -2284,6 +2311,8 @@ function EntriesPage() {
         invoiceNumber={nfe.number}
         invoiceDate={nfe.emissionDate}
         itemCount={nfeItems.length}
+        receivedDate={nfeReceivedDate}
+        onReceivedDateChange={setNfeReceivedDate}
         initialMaterialType={nfeDestination.materialType}
         initialAreaId={nfeDestination.areaId ?? ""}
         onConfirm={handleDestinationConfirm}
@@ -2307,6 +2336,7 @@ function EntriesPage() {
         onConfirmed={() => {
           setPendingPatrimony(null);
           setNfe(EMPTY_NFE);
+          setNfeReceivedDate("");
           setNfeItems([]);
           setNfeDraft(null);
           setNfeStoredDocuments({});
