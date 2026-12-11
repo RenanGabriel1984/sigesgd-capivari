@@ -51,7 +51,7 @@ describe("R31 — Incotech 3018: regressões do OCR real de produção", () => {
     expect(parsed.receiverCnpj).toBe("44.723.674/0001-90");
     expect(parsed.receiverName).toBe("MUNICIPIO DE CAPIVARI");
     expect(parsed.receiverCnpj).not.toBe(parsed.emitterCnpj);
-    expect(parsed.notes?.receiverCnpj).not.toMatch(/ambíguo/i);
+    expect(parsed.notes?.receiverCnpj ?? "").not.toMatch(/ambíguo/i);
   });
 
   it("não deixa o CNPJ repetido de um recorte regional sobrescrever a página inteira", () => {
