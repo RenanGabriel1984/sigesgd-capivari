@@ -31,6 +31,7 @@ const OCR_PRODUCAO_3018 = [
   "231071 KIT TECLADO E MOUSE USB SLIM CHOCOLATE VINIK - SC100 84716053 10102] 6102 PC 15 52,9400 794,10 0,00 0,00 0,00 [3 o",
   "INFORMAÇÕES COMPLEMENTARES",
   "AF 2471/2026",
+  "VALOR TOTAL: R$ 794,10 (setecentos e noventa e quatro reais e dez centavos)",
   // OCR regional: este recorte foi rotulado como destinatário, mas repetiu
   // o CNPJ do emitente. Não deve sobrescrever a evidência válida da página.
   "DESTINATÁRIO / REMETENTE",
