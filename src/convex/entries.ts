@@ -639,7 +639,11 @@ export const confirm = mutation({
     }
 
     // Update entry status
-    await ctx.db.patch(args.entryId, { status: "confirmed", updatedAt: now });
+    await ctx.db.patch(args.entryId, {
+      status: "confirmed",
+      confirmedAt: now,
+      updatedAt: now,
+    });
 
     // Audit log
     await ctx.db.insert("auditLogs", {
