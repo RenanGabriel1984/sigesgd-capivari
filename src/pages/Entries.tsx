@@ -1196,6 +1196,10 @@ function EntriesPage() {
       manualOriginType === "purchase"
         ? supplierList.find((supplier) => supplier._id === cSupplierId)
         : null;
+    if (manualOriginType === "purchase" && !selectedSupplier) {
+      toast.error("Selecione um fornecedor cadastrado ou use Cadastrar fornecedor nesta tela.");
+      return;
+    }
     const originDescription =
       selectedSupplier?.legalName || manualOriginDescription.trim();
     if (!originDescription) {
@@ -2304,7 +2308,7 @@ function EntriesPage() {
         <QuickProductForm open={quickProductOpen} onClose={cancelQuickProduct} onOpenChange={(value) => value ? setQuickProductOpen(true) : cancelQuickProduct()} targetIndex={quickProductItemIndex ?? 0} form={quickProductForm} onFormChange={(patch) => setQuickProductForm((previous) => ({ ...previous, ...patch }))} loading={quickProductLoading} categories={categories ?? []} onSave={handleQuickProductSave} onCancel={cancelQuickProduct} onCreateCategory={handleQuickProductCategorySave} newCategoryName={newCategoryName} onNewCategoryNameChange={setNewCategoryName} categoryOpen={categoryOpen} onCategoryOpenChange={setCategoryOpen} />
       ) : null}
 
-      {/* ── Cadastro inline de fornecedor (mesmo formulário completo) ── */>
+      {/* ── Cadastro inline de fornecedor (mesmo formulário completo) ── */}
       <SupplierForm
         open={supplierOpen}
         onOpenChange={setSupplierOpen}
