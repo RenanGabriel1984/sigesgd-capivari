@@ -42,7 +42,7 @@ export function summarizeManualEntryCosts(
   return {
     lineTotals,
     subtotal: roundMoney(
-      lineTotals.reduce((sum, total) => sum + (total ?? 0), 0),
+      lineTotals.reduce<number>((sum, total) => sum + (total ?? 0), 0),
     ),
     allPriced: lineTotals.length > 0 && lineTotals.every((total) => total !== null),
   };
