@@ -13,6 +13,7 @@ import { requirePermission } from "./rbac";
 import { getOptionalSingleValidGlobalStock, validateUniqueScopedStockRows } from "../lib/stock-read-integrity";
 import { assertProductLedgerConsistent, assertProductReservationConsistent, recordLotMovementAllocations } from "./lotLocationLedger";
 import { resolveEntryItemAreaId } from "../lib/entry-area-classification";
+import { compareNfeSupplierCnpj, nfeSupplierCnpjErrorMessage } from "../lib/nfe-supplier-cnpj";
 
 type UserRole = "admin" | "stock_manager" | "director" | "secretary" | "technician" | "patrimony_manager";
 
@@ -270,8 +271,10 @@ export const create = mutation({
     contractNumber: v.optional(v.string()),
     observation: v.optional(v.string()),
     documentStorageId: v.optional(v.string()),
-    // ── NF-e importada (XML) ──
+    // ── NF-e importada (XML/DANFE) ──
     accessKey: v.optional(v.string()),
+    // Usado somente para validar a identidade fiscal do fornecedor no recebimento.
+    emitterCnpj: v.optional(v.string()),
     series: v.optional(v.string()),
     totalValue: v.optional(v.number()),
     xmlStorageId: v.optional(v.string()),
@@ -339,6 +342,19 @@ export const create = mutation({
           supplierId: args.supplierId,
         }),
       );
+    }
+
+    // O CNPJ do emitente na chave da NF-e deve corresponder ao fornecedor selecionado.
+    // A conferência é feita antes da criação do rascunho; nenhuma entrada histórica é alterada.
+    if (args.originType === "purchase" && args.supplierId && (args.accessKey || args.emitterCnpj)) {
+      const supplier = await ctx.db.get(args.supplierId);
+      const supplierCnpjCheck = compareNfeSupplierCnpj({
+        supplierCnpj: supplier?.cnpj,
+        accessKey: args.accessKey,
+        emitterCnpj: args.emitterCnpj,
+      });
+      const supplierCnpjError = nfeSupplierCnpjErrorMessage(supplierCnpjCheck);
+      if (supplierCnpjError) throw new Error(supplierCnpjError);
     }
 
     // Validate each item

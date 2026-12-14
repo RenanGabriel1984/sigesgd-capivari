@@ -68,6 +68,7 @@ import {
   formatIsoDateBrazilian,
 } from "@/lib/br-validators";
 import { validateAccessKey44 } from "@/lib/danfe-ocr";
+import { compareNfeSupplierCnpj, nfeSupplierCnpjErrorMessage } from "@/lib/nfe-supplier-cnpj";
 import {
   buildEntryDraftFromNfe,
   canContinueNfeReview,
@@ -462,6 +463,11 @@ function EntriesPage() {
   );
   const nfeSupplier =
     supplierList.find((supplier) => supplier._id === nfeSupplierId) ?? null;
+  const nfeSupplierCnpjCheck = compareNfeSupplierCnpj({
+    supplierCnpj: nfeSupplier?.cnpj,
+    accessKey: nfeAccessKeyDigits,
+    emitterCnpj: nfe.emitterCnpj,
+  });
 
   // A mesma consulta fiscal do backend atende OCR/XML e entrada manual.
   // "skip" evita consultas enquanto o formulário correspondente está fechado
@@ -725,6 +731,11 @@ function EntriesPage() {
    * estado). Nenhuma mutação de produto, categoria, entrada ou estoque.
    */
   const handleAdvanceToSummary = () => {
+    const supplierCnpjError = nfeSupplierCnpjErrorMessage(nfeSupplierCnpjCheck);
+    if (supplierCnpjError) {
+      toast.error(supplierCnpjError);
+      return;
+    }
     // A conferência não pode avançar enquanto a consulta de duplicidade está
     // pendente, nem quando já foi encontrada uma entrada para esta NF-e.
     if (nfeDuplicateCheckEnabled) {
@@ -983,6 +994,12 @@ function EntriesPage() {
     receivedDateOverride?: string,
   ) => {
     if (nfeConfirming) return;
+    const supplierCnpjError = nfeSupplierCnpjErrorMessage(nfeSupplierCnpjCheck);
+    if (supplierCnpjError) {
+      toast.error(supplierCnpjError);
+      setNfeStep("products");
+      return;
+    }
     const afReview = validateNfeAfReview(nfeAfNumber, nfeAfNotApplicable);
     if (!afReview.ok) {
       toast.error(afReview.message ?? "Confira a Autorização de Fornecimento.");
@@ -1125,6 +1142,7 @@ function EntriesPage() {
           processNumber: nfeProcessNumber || undefined,
           empenhoNumber: nfeEmpenhoNumber || undefined,
           accessKey: draft.accessKey,
+          emitterCnpj: nfe.emitterCnpj || undefined,
           series: draft.series,
           totalValue: draft.totalValue,
           importedFromXml: sourceLabel === "XML",
@@ -1276,6 +1294,17 @@ function EntriesPage() {
     if (manualOriginType === "purchase" && !cSupplierId) {
       toast.error("Selecione um fornecedor cadastrado ou use Cadastrar fornecedor nesta tela.");
       return;
+    }
+    if (manualOriginType === "purchase") {
+      const supplierCnpjCheck = compareNfeSupplierCnpj({
+        supplierCnpj: selectedSupplier?.cnpj,
+        accessKey: manualAccessKeyDigits,
+      });
+      const supplierCnpjError = nfeSupplierCnpjErrorMessage(supplierCnpjCheck);
+      if (supplierCnpjError) {
+        toast.error(supplierCnpjError);
+        return;
+      }
     }
     const originDescription =
       selectedSupplier?.legalName || manualOriginDescription.trim();
