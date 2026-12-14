@@ -80,6 +80,7 @@ import {
   type ProductForMatch,
 } from "@/lib/nfe";
 import {
+  associateManualQuickProduct,
   associateQuickProduct,
   emptyQuickProductForm,
   quickProductPrefill,
@@ -861,7 +862,7 @@ function EntriesPage() {
       });
 
       if (quickProductMode === "manual") {
-        setItems((current) => current.map((item, index) => index === itemIndex ? { ...item, productId: String(productId), unitOfMeasure: quickProductForm.unitOfMeasure, brand: quickProductForm.brand, model: quickProductForm.model, specification: quickProductForm.specification } : item));
+        setItems((current) => associateManualQuickProduct(current, itemIndex, String(productId), quickProductForm));
       } else {
         setNfeItems((current) => associateQuickProduct(current, itemIndex, productId));
       }
