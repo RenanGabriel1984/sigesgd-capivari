@@ -150,3 +150,42 @@ export function shouldUpsertNfeAlias(
   if (!row || !supplierId) return false;
   return Boolean((row.item.description ?? "").trim());
 }
+
+
+export type ManualQuickProductAssociableItem = {
+  productId: string;
+  unitOfMeasure: string;
+  brand: string;
+  model: string;
+  specification: string;
+};
+
+/**
+ * Associa um produto recém-cadastrado somente à linha manual que abriu o modal.
+ * Quantidade, custo, área, armário, lote, foto e demais campos são preservados.
+ */
+export function associateManualQuickProduct<
+  T extends ManualQuickProductAssociableItem,
+>(
+  items: T[],
+  itemIndex: number,
+  productId: string,
+  form: Pick<QuickProductFormState, "unitOfMeasure" | "brand" | "model" | "specification">,
+): T[] {
+  if (!Number.isInteger(itemIndex) || itemIndex < 0 || itemIndex >= items.length) {
+    return items;
+  }
+
+  return items.map((item, index) =>
+    index === itemIndex
+      ? {
+          ...item,
+          productId,
+          unitOfMeasure: form.unitOfMeasure,
+          brand: form.brand,
+          model: form.model,
+          specification: form.specification,
+        }
+      : item,
+  );
+}
