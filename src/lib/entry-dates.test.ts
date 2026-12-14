@@ -44,6 +44,6 @@ describe("future entry dates", () => {
     expect(isFutureLocalDateInput("2026-02-31", "2026-12-14")).toBe(false);
   });
   it("formats the local date for the date input max", () => {
-    expect(todayLocalDateInput(new Date(2026, 11, 14, 9, 30))).toBe("2026-12-14");
+    expect(todayLocalDateInput(new Date("2026-12-14T15:00:00.000Z"))).toBe("2026-12-14");
   });
 });
