@@ -75,6 +75,7 @@ export interface NfeData {
 export type ProductForMatch = {
   _id: string;
   name: string;
+  unitOfMeasure?: string | null;
   internalCode?: string | null;
   ean?: string | null;
   brand?: string | null;
