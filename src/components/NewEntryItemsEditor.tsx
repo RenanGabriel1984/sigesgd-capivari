@@ -21,7 +21,7 @@ interface ItemEditorProps {
   onUpdateItem: (index: number, field: any, value: string) => void;
   onAddItem: () => void;
   onRemoveItem: (index: number) => void;
-  onNewProduct: () => void;
+  onNewProduct: (index?: number) => void;
 }
 
 export function NewEntryItemsEditor({
@@ -48,7 +48,8 @@ export function NewEntryItemsEditor({
             size="sm"
             className="h-6 px-1.5 text-xs gap-1 text-primary"
             type="button"
-            onClick={onNewProduct}
+            disabled={!items.some((item) => !item.productId)}
+            onClick={() => { const target = items.findIndex((item) => !item.productId); if (target >= 0) onNewProduct(target); }}
           >
             <ExternalLink className="h-3 w-3" />
             Cadastrar produto

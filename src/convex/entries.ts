@@ -313,6 +313,13 @@ export const create = mutation({
 
     if (args.items.length === 0) throw new Error("A entrada deve ter pelo menos um item");
 
+    // Segunda barreira: nenhuma entrada nova pode registrar datas futuras.
+    const todayInBrazil = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date());
+    if (!Number.isFinite(args.receivedAt)) throw new Error("A data de recebimento é inválida.");
+    const receivedDay = new Date(args.receivedAt).toISOString().slice(0, 10);
+    if (receivedDay > todayInBrazil) throw new Error("A data de recebimento não pode ser futura.");
+    if (args.invoiceDate && /^\\d{4}-\\d{2}-\\d{2}$/.test(args.invoiceDate) && args.invoiceDate > todayInBrazil) throw new Error("A data de emissão da NF-e não pode ser futura.");
+
     // ── Anti-duplicidade (D5): chave de acesso OU fornecedor+número+série ──
     // Vale para importação XML/DANFE E para a entrada manual. Entrada estornada
     // não bloqueia (a nota pode ser registrada de novo, com histórico).

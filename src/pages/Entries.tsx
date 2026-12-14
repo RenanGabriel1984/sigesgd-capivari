@@ -115,7 +115,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { validateNfeAfReview } from "@/lib/nfe-purchase-validation";
 import { validateManualEntryDraft } from "@/lib/manual-entry-validation";
-import { isValidLocalDateInput, localDateInputToTimestamp } from "@/lib/entry-dates";
+import { isFutureLocalDateInput, isValidLocalDateInput, localDateInputToTimestamp, todayLocalDateInput } from "@/lib/entry-dates";
 
 /** Origem DANFE/OCR registrada na entrada confirmada (§15). */
 const DANFE_SOURCE_OBSERVATION =
@@ -344,6 +344,7 @@ function EntriesPage() {
 
   // ── Cadastro rápido de produto (R31 §1) ──
   const [quickProductOpen, setQuickProductOpen] = useState(false);
+  const [quickProductMode, setQuickProductMode] = useState<"nfe" | "manual">("nfe");
   const [quickProductItemIndex, setQuickProductItemIndex] = useState<
     number | null
   >(null);
@@ -810,12 +811,22 @@ function EntriesPage() {
     setQuickProductOpen(true);
   };
 
+  const openQuickProductForManualItem = (index: number) => {
+    const item = items[index];
+    if (!item) return;
+    setQuickProductMode("manual");
+    setQuickProductItemIndex(index);
+    setQuickProductForm({ name: "", description: "", categoryId: "", unitOfMeasure: "un", brand: item.brand || "", model: item.model || "", specification: item.specification || "" });
+    setQuickProductOpen(true);
+  };
+
   const cancelQuickProduct = () => {
     setQuickProductOpen(false);
     setQuickProductItemIndex(null);
     setQuickProductForm(emptyQuickProductForm());
-    if (quickProductSnapshot) setNfeItems(quickProductSnapshot);
+    if (quickProductMode === "nfe" && quickProductSnapshot) setNfeItems(quickProductSnapshot);
     setQuickProductSnapshot([]);
+    setQuickProductMode("nfe");
   };
 
   /**
@@ -849,10 +860,14 @@ function EntriesPage() {
         maximumStock: 0,
       });
 
-      setNfeItems((current) => associateQuickProduct(current, itemIndex, productId));
+      if (quickProductMode === "manual") {
+        setItems((current) => current.map((item, index) => index === itemIndex ? { ...item, productId: String(productId), unitOfMeasure: quickProductForm.unitOfMeasure, brand: quickProductForm.brand, model: quickProductForm.model, specification: quickProductForm.specification } : item));
+      } else {
+        setNfeItems((current) => associateQuickProduct(current, itemIndex, productId));
+      }
 
       const createdRow = nfeItems[itemIndex];
-      if (shouldUpsertNfeAlias(createdRow, nfeSupplierId)) {
+      if (quickProductMode === "nfe" && shouldUpsertNfeAlias(createdRow, nfeSupplierId)) {
         try {
           await upsertNfeProductAlias({
             supplierId: nfeSupplierId as any,
@@ -865,11 +880,12 @@ function EntriesPage() {
         }
       }
 
-      toast.success("Produto cadastrado e associado à linha desta NF-e.");
+      toast.success(quickProductMode === "manual" ? "Produto cadastrado e associado ao item da entrada." : "Produto cadastrado e associado à linha desta NF-e.");
       setQuickProductOpen(false);
       setQuickProductItemIndex(null);
       setQuickProductForm(emptyQuickProductForm());
       setQuickProductSnapshot([]);
+      setQuickProductMode("nfe");
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -1167,6 +1183,9 @@ function EntriesPage() {
       );
       return;
     }
+    const today = todayLocalDateInput();
+    if (isFutureLocalDateInput(receivedDate, today)) { toast.error("A data de recebimento não pode ser futura."); return; }
+    if (manualOriginType === "purchase" && isFutureLocalDateInput(invoiceDate, today)) { toast.error("A data de emissão da NF-e não pode ser futura."); return; }
     const manualReceivedAt = localDateInputToTimestamp(receivedDate);
     if (manualReceivedAt === null) {
       toast.error("Informe uma data válida de recebimento.");
@@ -1526,11 +1545,14 @@ function EntriesPage() {
             <FieldRow label="Data de recebimento *">
               <Input
                 type="date"
+                max={todayLocalDateInput()}
                 required
                 className="min-w-0 flex-1"
                 value={receivedDate}
                 onChange={(event) => setReceivedDate(event.target.value)}
+                aria-invalid={isFutureLocalDateInput(receivedDate)}
               />
+              {isFutureLocalDateInput(receivedDate) ? <p className="mt-1 text-xs text-destructive" role="alert">A data de recebimento não pode ser futura.</p> : null}
             </FieldRow>
 
             <FieldRow
@@ -1558,12 +1580,10 @@ function EntriesPage() {
 
             {manualOriginType === "purchase" ? (
               <>
-                <FieldRow label="Fornecedor cadastrado (opcional)">
-                  <SupplierSelect
-                    value={cSupplierId}
-                    onChange={setcSupplierId}
-                    suppliers={supplierList}
-                  />
+                <FieldRow label="Fornecedor cadastrado *">
+                  <div className="flex flex-wrap gap-2"><div className="min-w-0 flex-1"><SupplierSelect value={cSupplierId} onChange={setcSupplierId} suppliers={supplierList} /></div>
+                    <Button type="button" variant="outline" size="sm" onClick={() => { setNewSupplierName(manualOriginDescription.trim()); setNewSupplierCnpj(""); setSupplierOpen(true); }}>Cadastrar fornecedor</Button>
+                  </div>
                 </FieldRow>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <FieldRow label="Nº Nota Fiscal">
@@ -1589,10 +1609,13 @@ function EntriesPage() {
                 >
                   <Input
                     type="date"
+                    max={todayLocalDateInput()}
                     className="min-w-0 flex-1"
                     value={invoiceDate}
                     onChange={(event) => setInvoiceDate(event.target.value)}
+                    aria-invalid={isFutureLocalDateInput(invoiceDate)}
                   />
+                  {isFutureLocalDateInput(invoiceDate) ? <p className="mt-1 text-xs text-destructive" role="alert">A data de emissão da NF-e não pode ser futura.</p> : null}
                 </FieldRow>
                 {manualDuplicateCheckEnabled && manualDuplicate ? (
                   <DuplicateInvoiceNotice
@@ -1707,9 +1730,7 @@ function EntriesPage() {
               onRemoveItem={(index) =>
                 setItems((current) => current.filter((_, position) => position !== index))
               }
-              onNewProduct={() =>
-                toast.info("Cadastre o produto em Produtos e retome esta entrada.")
-              }
+              onNewProduct={(index) => openQuickProductForManualItem(index ?? 0)}
             />
           </div>
 
@@ -2279,7 +2300,11 @@ function EntriesPage() {
         onClose={() => setDetailsEntryId(null)}
       />
 
-      {/* ── Cadastro inline de fornecedor (mesmo formulário completo) ── */}
+      {quickProductMode === "manual" ? (
+        <QuickProductForm open={quickProductOpen} onClose={cancelQuickProduct} onOpenChange={(value) => value ? setQuickProductOpen(true) : cancelQuickProduct()} targetIndex={quickProductItemIndex ?? 0} form={quickProductForm} onFormChange={(patch) => setQuickProductForm((previous) => ({ ...previous, ...patch }))} loading={quickProductLoading} categories={categories ?? []} onSave={handleQuickProductSave} onCancel={cancelQuickProduct} onCreateCategory={handleQuickProductCategorySave} newCategoryName={newCategoryName} onNewCategoryNameChange={setNewCategoryName} categoryOpen={categoryOpen} onCategoryOpenChange={setCategoryOpen} />
+      ) : null}
+
+      {/* ── Cadastro inline de fornecedor (mesmo formulário completo) ── */>
       <SupplierForm
         open={supplierOpen}
         onOpenChange={setSupplierOpen}
