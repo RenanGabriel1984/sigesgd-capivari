@@ -1248,6 +1248,17 @@ function EntriesPage() {
         toast.error(`Informe o custo unitário do item ${index + 1}, conforme a nota fiscal.`);
         return;
       }
+      const selectedProduct = productOptions.find(
+        (product) => product._id === item.productId,
+      );
+      const catalogUnit = String(selectedProduct?.unitOfMeasure ?? "").trim().toLowerCase();
+      const entryUnit = item.unitOfMeasure.trim().toLowerCase();
+      if (catalogUnit && entryUnit !== catalogUnit) {
+        toast.error(
+          `A unidade do item ${index + 1} difere do cadastro do produto (${catalogUnit.toUpperCase()}). Corrija a unidade do produto ou selecione o produto correspondente. O SIGESGD não converte unidades automaticamente.`,
+        );
+        return;
+      }
     }
     const today = todayLocalDateInput();
     if (isFutureLocalDateInput(receivedDate, today)) { toast.error("A data de recebimento não pode ser futura."); return; }
@@ -1336,7 +1347,7 @@ function EntriesPage() {
           items: items.map((item) => ({
             productId: item.productId as any,
             quantity: Number(item.quantity),
-            unitOfMeasure: item.unitOfMeasure.trim().toUpperCase(),
+            unitOfMeasure: item.unitOfMeasure.trim().toLowerCase(),
             unitCost: item.unitCost.trim()
               ? parseMoneyInput(item.unitCost) ?? undefined
               : undefined,
@@ -1715,7 +1726,11 @@ function EntriesPage() {
                       placeholder="0,00"
                       className="pl-9"
                       aria-label="Valor total da nota fiscal"
+                      aria-invalid={Boolean(manualInvoiceTotal.trim()) && manualInvoiceTotalNumber === null}
                     />
+                    {manualInvoiceTotal.trim() && manualInvoiceTotalNumber === null ? (
+                      <p className="mt-1 text-xs text-destructive" role="alert">Informe um valor monetário válido, por exemplo 390,00.</p>
+                    ) : null}
                   </div>
                 </FieldRow>
                 <FieldRow label="Chave de acesso da NF-e" tooltip="Campo opcional. Quando disponível, informe os 44 dígitos para reforçar a identificação e a prevenção de duplicidade.">
@@ -1865,7 +1880,7 @@ function EntriesPage() {
             {manualOriginType === "purchase" ? (
               <div className="rounded-lg border p-3 space-y-1 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Soma dos itens (quantidade × custo unitário)</span>
+                  <span className="text-muted-foreground">{manualItemCostSummary.allPriced ? "Soma dos itens (quantidade × custo unitário)" : "Subtotal parcial dos itens"}</span>
                   <strong>{formatCurrency(manualItemCostSummary.subtotal)}</strong>
                 </div>
                 {manualInvoiceTotalNumber !== null && manualItemCostSummary.allPriced ? (
@@ -1876,7 +1891,10 @@ function EntriesPage() {
                     </div>
                     {manualInvoiceDifference !== null && Math.abs(manualInvoiceDifference) > 0.009 ? (
                       <p className="text-xs text-amber-700" role="status">
-                        Diferença de {formatCurrency(manualInvoiceDifference)} entre a nota e a soma dos itens. Isso pode ocorrer por frete, seguro, impostos, descontos ou outras parcelas. Confira os valores no documento antes de registrar.
+                        {manualInvoiceDifference > 0
+                          ? `O total da nota está ${formatCurrency(Math.abs(manualInvoiceDifference))} acima da soma dos itens.`
+                          : `A soma dos itens está ${formatCurrency(Math.abs(manualInvoiceDifference))} acima do total da nota.`}
+                        {" "}A diferença pode decorrer de frete, seguro, impostos, descontos ou outras parcelas. Confira os valores no documento antes de registrar.
                       </p>
                     ) : (
                       <p className="text-xs text-emerald-700" role="status">
