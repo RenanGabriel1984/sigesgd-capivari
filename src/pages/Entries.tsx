@@ -66,6 +66,7 @@ import {
   formatCnpj,
   formatCurrency,
   formatIsoDateBrazilian,
+  normalizeCurrency,
 } from "@/lib/br-validators";
 import { validateAccessKey44 } from "@/lib/danfe-ocr";
 import {
@@ -1269,7 +1270,9 @@ function EntriesPage() {
             productId: item.productId as any,
             quantity: Number(item.quantity),
             unitOfMeasure: item.unitOfMeasure,
-            unitCost: Number(item.unitCost) || undefined,
+            unitCost: item.unitCost.trim()
+              ? Number(normalizeCurrency(item.unitCost))
+              : undefined,
             brand: item.brand || undefined,
             model: item.model || undefined,
             specification: item.specification || undefined,
