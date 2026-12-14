@@ -1197,7 +1197,7 @@ function EntriesPage() {
       manualOriginType === "purchase"
         ? supplierList.find((supplier) => supplier._id === cSupplierId)
         : null;
-    if (manualOriginType === "purchase" && !selectedSupplier) {
+    if (manualOriginType === "purchase" && !cSupplierId) {
       toast.error("Selecione um fornecedor cadastrado ou use Cadastrar fornecedor nesta tela.");
       return;
     }
