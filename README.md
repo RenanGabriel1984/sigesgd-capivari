@@ -127,3 +127,16 @@ Depois da liberação, evitar refatorações e funcionalidades não solicitadas.
 ## Licença e propriedade
 
 Sistema interno da Prefeitura Municipal de Capivari — Secretaria de Gestão e Governo Digital.
+
+
+## Decisões operacionais obrigatórias
+
+As decisões abaixo são restrições permanentes do projeto e devem ser respeitadas em qualquer etapa de desenvolvimento, manutenção, implantação ou suporte:
+
+- **TinyFish está fora do escopo de ferramentas autorizadas para este projeto.** Não tentar conectar, iniciar automações, renovar carteira ou solicitar créditos nessa plataforma.
+- **Não solicitar ao usuário qualquer pagamento, recarga ou compra de créditos do TinyFish** — nem apresentar links de cobrança como condição para continuar o trabalho. O usuário já decidiu expressamente que não fará esse pagamento; esse assunto não deve ser reaberto.
+- Para tarefas no Freebuff, utilizar somente meios de acesso e ferramentas disponíveis que não dependam de pagamento do usuário ao TinyFish. Se não houver um meio autorizado e disponível, informar objetivamente a limitação e seguir com as partes do trabalho que possam ser concluídas sem essa automação.
+- **Freebuff permanece a plataforma oficial do projeto.** Não substituir por Vercel, não criar um novo site e não alterar domínio, projeto, backend, dados ou configurações de produção sem autorização expressa.
+- Não transformar limitações de ferramentas em tarefas desnecessárias para o usuário. Antes de pedir qualquer ação manual, verificar primeiro as alternativas disponíveis e explicar somente o passo realmente indispensável.
+
+Estas restrições prevalecem sobre sugestões genéricas de automação ou procedimentos de publicação. Qualquer alteração futura deste escopo exige decisão expressa do responsável pelo projeto.
