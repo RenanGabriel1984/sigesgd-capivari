@@ -9,7 +9,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { UNIT_LABELS } from "@/types/constants";
-import { maskCurrency } from "@/lib/br-validators";
+
 
 interface ItemEditorProps {
   items: any[];
@@ -223,15 +223,22 @@ export function NewEntryItemsEditor({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">Custo unitário (quando informado)</Label>
-                <Input
-                  inputMode="decimal"
-                  value={maskCurrency(item.unitCost)}
-                  onChange={(event) =>
-                    onUpdateItem(index, 'unitCost', event.target.value)
-                  }
-                  placeholder="R$ 0,00"
-                  className="mt-1 h-8"
-                />
+                <div className="relative mt-1">
+                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-muted-foreground">
+                    R$
+                  </span>
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    value={item.unitCost}
+                    onChange={(event) =>
+                      onUpdateItem(index, 'unitCost', event.target.value)
+                    }
+                    placeholder="0,00"
+                    aria-label={`Custo unitário do item ${index + 1}`}
+                    className="h-8 pl-9"
+                  />
+                </div>
               </div>
               <div>
                 <Label className="text-xs">Armário / local de destino *</Label>
