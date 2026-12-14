@@ -316,7 +316,7 @@ export const create = mutation({
     // Segunda barreira: nenhuma entrada nova pode registrar datas futuras.
     const todayInBrazil = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date());
     if (!Number.isFinite(args.receivedAt)) throw new Error("A data de recebimento é inválida.");
-    const receivedDay = new Date(args.receivedAt).toISOString().slice(0, 10);
+    const receivedDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date(args.receivedAt));
     if (receivedDay > todayInBrazil) throw new Error("A data de recebimento não pode ser futura.");
     if (args.invoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(args.invoiceDate) && args.invoiceDate > todayInBrazil) throw new Error("A data de emissão da NF-e não pode ser futura.");
 
