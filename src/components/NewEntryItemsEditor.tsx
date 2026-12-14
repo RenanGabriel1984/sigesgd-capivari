@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Check, ChevronsUpDown, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, Trash2 } from "lucide-react";
 import { FileUpload } from "@/components/FileUpload";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -43,17 +43,6 @@ export function NewEntryItemsEditor({
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <Label className="text-sm font-medium">Itens da Entrada *</Label>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 px-1.5 text-xs gap-1 text-primary"
-            type="button"
-            disabled={!items.some((item) => !item.productId)}
-            onClick={() => { const target = items.findIndex((item) => !item.productId); if (target >= 0) onNewProduct(target); }}
-          >
-            <ExternalLink className="h-3 w-3" />
-            Cadastrar produto
-          </Button>
         </div>
 
         {items.map((item, index) => (
@@ -83,6 +72,7 @@ export function NewEntryItemsEditor({
                 {(() => {
                   const selectedProduct = products.find((product) => product._id === item.productId);
                   return (
+                    <div className="mt-1 flex gap-2">
                     <Popover
                       open={openProductIndex === index}
                       onOpenChange={(open) => setOpenProductIndex(open ? index : null)}
@@ -93,7 +83,7 @@ export function NewEntryItemsEditor({
                           variant="outline"
                           role="combobox"
                           aria-expanded={openProductIndex === index}
-                          className="mt-1 h-9 w-full justify-between font-normal"
+                          className="h-9 w-full flex-1 justify-between font-normal"
                         >
                           <span className={cn("truncate text-left", !selectedProduct && "text-muted-foreground")}>
                             {selectedProduct
@@ -141,6 +131,18 @@ export function NewEntryItemsEditor({
                         </Command>
                       </PopoverContent>
                     </Popover>
+                    {!selectedProduct ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 shrink-0"
+                        onClick={() => onNewProduct(index)}
+                      >
+                        Cadastrar
+                      </Button>
+                    ) : null}
+                    </div>
                   );
                 })()}
               </div>
