@@ -9,6 +9,8 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { UNIT_LABELS } from "@/types/constants";
+import { formatCurrency } from "@/lib/br-validators";
+import { calculateManualEntryItemTotal } from "@/lib/manual-entry-totals";
 
 
 interface ItemEditorProps {
@@ -18,6 +20,7 @@ interface ItemEditorProps {
   areas?: Array<{ _id: string; name: string }>;
   defaultAreaName?: string;
   disableAreaSelection?: boolean;
+  requireUnitCost?: boolean;
   onUpdateItem: (index: number, field: any, value: string) => void;
   onAddItem: () => void;
   onRemoveItem: (index: number) => void;
@@ -31,6 +34,7 @@ export function NewEntryItemsEditor({
   areas = [],
   defaultAreaName,
   disableAreaSelection = false,
+  requireUnitCost = false,
   onUpdateItem,
   onAddItem,
   onRemoveItem,
@@ -163,12 +167,29 @@ export function NewEntryItemsEditor({
                 />
               </div>
               <div>
-                <Label className="text-xs">Unidade do produto</Label>
+                <Label className="text-xs">Unidade na entrada *</Label>
                 <Input
-                  readOnly
-                  value={item.unitOfMeasure ? (UNIT_LABELS[item.unitOfMeasure] ?? item.unitOfMeasure) : "Definida ao selecionar o produto"}
-                  className="mt-1 h-8 bg-muted/40"
+                  value={item.unitOfMeasure}
+                  onChange={(event) =>
+                    onUpdateItem(index, "unitOfMeasure", event.target.value.toUpperCase())
+                  }
+                  placeholder="UN, PCT, CX, KG..."
+                  aria-label={`Unidade do item ${index + 1}`}
+                  className="mt-1 h-8"
                 />
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  Confira a unidade que consta na nota. Não há conversão automática de unidades.
+                </p>
+                {(() => {
+                  const selectedProduct = products.find((product) => product._id === item.productId);
+                  const catalogUnit = selectedProduct?.unitOfMeasure ?? "";
+                  const differs = catalogUnit && item.unitOfMeasure.trim().toLowerCase() !== catalogUnit.trim().toLowerCase();
+                  return differs ? (
+                    <p className="mt-1 text-[10px] text-amber-700" role="alert">
+                      Unidade diferente do cadastro do produto ({UNIT_LABELS[catalogUnit] ?? catalogUnit}). Confira se a quantidade está expressa na unidade correta do estoque.
+                    </p>
+                  ) : null;
+                })()}
               </div>
             </div>
 
@@ -222,7 +243,7 @@ export function NewEntryItemsEditor({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs">Custo unitário (quando informado)</Label>
+                <Label className="text-xs">Custo unitário{requireUnitCost ? " *" : " (quando informado)"}</Label>
                 <div className="relative mt-1">
                   <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-muted-foreground">
                     R$
@@ -230,6 +251,7 @@ export function NewEntryItemsEditor({
                   <Input
                     type="text"
                     inputMode="decimal"
+                    required={requireUnitCost}
                     value={item.unitCost}
                     onChange={(event) =>
                       onUpdateItem(index, 'unitCost', event.target.value)
@@ -239,6 +261,14 @@ export function NewEntryItemsEditor({
                     className="h-8 pl-9"
                   />
                 </div>
+                {(() => {
+                  const total = calculateManualEntryItemTotal(Number(item.quantity), item.unitCost);
+                  return (
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      Total do item: <span className="font-medium text-foreground">{total === null ? "—" : formatCurrency(total)}</span>
+                    </p>
+                  );
+                })()}
               </div>
               <div>
                 <Label className="text-xs">Armário / local de destino *</Label>

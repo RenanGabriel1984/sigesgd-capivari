@@ -66,7 +66,6 @@ import {
   formatCnpj,
   formatCurrency,
   formatIsoDateBrazilian,
-  normalizeCurrency,
 } from "@/lib/br-validators";
 import { validateAccessKey44 } from "@/lib/danfe-ocr";
 import {
@@ -113,10 +112,16 @@ import {
   originalValuesOf,
   validateNfeReviewItems,
   validateNfeReviewProductsTotal,
+  parseMoneyInput,
 } from "@/lib/nfe-item-edit";
 import { useAuth } from "@/hooks/use-auth";
 import { validateNfeAfReview } from "@/lib/nfe-purchase-validation";
 import { validateManualEntryDraft } from "@/lib/manual-entry-validation";
+import {
+  compareManualEntryTotals,
+  parseManualInvoiceTotal,
+  summarizeManualEntryCosts,
+} from "@/lib/manual-entry-totals";
 import { isFutureLocalDateInput, isValidLocalDateInput, localDateInputToTimestamp, todayLocalDateInput } from "@/lib/entry-dates";
 
 /** Origem DANFE/OCR registrada na entrada confirmada (§15). */
@@ -376,6 +381,9 @@ function EntriesPage() {
   const [nfNumber, setNfNumber] = useState("");
   const [series, setSeries] = useState("001");
   const [invoiceDate, setInvoiceDate] = useState("");
+  const [manualAccessKey, setManualAccessKey] = useState("");
+  const [manualInvoiceTotal, setManualInvoiceTotal] = useState("");
+  const [cContractNumber, setCContractNumber] = useState("");
   const [receivedDate, setReceivedDate] = useState("");
   const [manualOriginType, setManualOriginType] = useState<ManualEntryOrigin | "">("");
   const [manualOriginDescription, setManualOriginDescription] = useState("");
@@ -439,6 +447,19 @@ function EntriesPage() {
   const locationList = locations ?? [];
   const nfeAccessKeyDigits = digitsOnly(nfeAccessKey);
   const nfeAccessKeyValid = validateAccessKey44(nfeAccessKey);
+  const manualAccessKeyDigits = digitsOnly(manualAccessKey);
+  const manualAccessKeyValid =
+    manualAccessKeyDigits.length === 44 && validateAccessKey44(manualAccessKeyDigits);
+  const manualInvoiceTotalNumber = parseManualInvoiceTotal(manualInvoiceTotal);
+  const manualItemCostSummary = useMemo(
+    () => summarizeManualEntryCosts(items),
+    [items],
+  );
+  const manualInvoiceDifference = compareManualEntryTotals(
+    manualItemCostSummary.subtotal,
+    manualInvoiceTotalNumber,
+    manualItemCostSummary.allPriced,
+  );
   const nfeSupplier =
     supplierList.find((supplier) => supplier._id === nfeSupplierId) ?? null;
 
@@ -467,12 +488,15 @@ function EntriesPage() {
     newEntryOpen &&
     !manualDraft &&
     manualOriginType === "purchase" &&
-    Boolean(nfNumber.trim());
+    (Boolean(nfNumber.trim()) || manualAccessKeyDigits.length === 44);
   const manualDuplicate = useQuery(
     api.entries.checkDuplicate,
     manualDuplicateCheckEnabled
       ? {
-          invoiceNumber: nfNumber.trim(),
+          ...(manualAccessKeyDigits.length === 44
+            ? { accessKey: manualAccessKeyDigits }
+            : {}),
+          ...(nfNumber.trim() ? { invoiceNumber: nfNumber.trim() } : {}),
           ...(series.trim() ? { series: series.trim() } : {}),
           ...(cSupplierId ? { supplierId: cSupplierId as any } : {}),
         }
@@ -532,6 +556,9 @@ function EntriesPage() {
     setNfNumber("");
     setSeries("001");
     setInvoiceDate("");
+    setManualAccessKey("");
+    setManualInvoiceTotal("");
+    setCContractNumber("");
     setReceivedDate("");
     setManualOriginType("");
     setManualOriginDescription("");
@@ -1190,6 +1217,49 @@ function EntriesPage() {
       );
       return;
     }
+    if (manualOriginType === "purchase") {
+      if (!nfNumber.trim()) {
+        toast.error("Informe o número da nota fiscal.");
+        return;
+      }
+      if (!series.trim()) {
+        toast.error("Informe a série da nota fiscal.");
+        return;
+      }
+      if (!invoiceDate || !isValidLocalDateInput(invoiceDate)) {
+        toast.error("Informe uma data válida de emissão da nota fiscal.");
+        return;
+      }
+      if (manualInvoiceTotalNumber === null || manualInvoiceTotalNumber < 0) {
+        toast.error("Informe o valor total válido da nota fiscal.");
+        return;
+      }
+      if (manualAccessKey.trim() && !manualAccessKeyValid) {
+        toast.error("A chave de acesso informada precisa conter 44 dígitos e um dígito verificador válido.");
+        return;
+      }
+    }
+    for (const [index, item] of items.entries()) {
+      if (item.unitCost.trim() && parseMoneyInput(item.unitCost) === null) {
+        toast.error(`Informe um custo unitário válido no item ${index + 1}.`);
+        return;
+      }
+      if (manualOriginType === "purchase" && !item.unitCost.trim()) {
+        toast.error(`Informe o custo unitário do item ${index + 1}, conforme a nota fiscal.`);
+        return;
+      }
+      const selectedProduct = productOptions.find(
+        (product) => product._id === item.productId,
+      );
+      const catalogUnit = String(selectedProduct?.unitOfMeasure ?? "").trim().toLowerCase();
+      const entryUnit = item.unitOfMeasure.trim().toLowerCase();
+      if (catalogUnit && entryUnit !== catalogUnit) {
+        toast.error(
+          `A unidade do item ${index + 1} difere do cadastro do produto (${catalogUnit.toUpperCase()}). Corrija a unidade do produto ou selecione o produto correspondente. O SIGESGD não converte unidades automaticamente.`,
+        );
+        return;
+      }
+    }
     const today = todayLocalDateInput();
     if (isFutureLocalDateInput(receivedDate, today)) { toast.error("A data de recebimento não pode ser futura."); return; }
     if (manualOriginType === "purchase" && isFutureLocalDateInput(invoiceDate, today)) { toast.error("A data de emissão da NF-e não pode ser futura."); return; }
@@ -1248,10 +1318,18 @@ function EntriesPage() {
           originType: manualOriginType,
           supplierId: (selectedSupplier?._id || undefined) as any,
           invoiceNumber:
-            manualOriginType === "purchase" ? nfNumber || undefined : undefined,
+            manualOriginType === "purchase" ? nfNumber.trim() || undefined : undefined,
           invoiceDate:
             manualOriginType === "purchase" ? invoiceDate || undefined : undefined,
-          series: manualOriginType === "purchase" ? series || undefined : undefined,
+          series: manualOriginType === "purchase" ? series.trim() || undefined : undefined,
+          accessKey:
+            manualOriginType === "purchase" && manualAccessKeyDigits.length === 44
+              ? manualAccessKeyDigits
+              : undefined,
+          totalValue:
+            manualOriginType === "purchase" ? manualInvoiceTotalNumber ?? undefined : undefined,
+          contractNumber:
+            manualOriginType === "purchase" ? cContractNumber.trim() || undefined : undefined,
           documentStorageId: manualDocumentStorageId || undefined,
           purchaseAuthorizationNumber:
             manualOriginType === "purchase" ? cAfNumber || undefined : undefined,
@@ -1269,9 +1347,12 @@ function EntriesPage() {
           items: items.map((item) => ({
             productId: item.productId as any,
             quantity: Number(item.quantity),
-            unitOfMeasure: item.unitOfMeasure,
+            unitOfMeasure: item.unitOfMeasure.trim().toLowerCase(),
             unitCost: item.unitCost.trim()
-              ? Number(normalizeCurrency(item.unitCost))
+              ? parseMoneyInput(item.unitCost) ?? undefined
+              : undefined,
+            totalCost: item.unitCost.trim()
+              ? Math.round(Number(item.quantity) * (parseMoneyInput(item.unitCost) ?? 0) * 100) / 100
               : undefined,
             brand: item.brand || undefined,
             model: item.model || undefined,
@@ -1599,16 +1680,18 @@ function EntriesPage() {
                   </div>
                 </FieldRow>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <FieldRow label="Nº Nota Fiscal">
+                  <FieldRow label="Nº Nota Fiscal *">
                     <Input
+                      required
                       className="min-w-0 flex-1"
                       value={nfNumber}
                       onChange={(event) => setNfNumber(event.target.value)}
                       placeholder="000002967"
                     />
                   </FieldRow>
-                  <FieldRow label="Série">
+                  <FieldRow label="Série *">
                     <Input
+                      required
                       className="min-w-0 flex-1"
                       value={series}
                       onChange={(event) => setSeries(event.target.value)}
@@ -1617,18 +1700,58 @@ function EntriesPage() {
                   </FieldRow>
                 </div>
                 <FieldRow
-                  label="Data de emissão da NF-e"
+                  label="Data de emissão da NF-e *"
                   tooltip="Data em que a NF-e foi emitida pelo fornecedor."
                 >
                   <Input
                     type="date"
                     max={todayLocalDateInput()}
+                    required
                     className="min-w-0 flex-1"
                     value={invoiceDate}
                     onChange={(event) => setInvoiceDate(event.target.value)}
                     aria-invalid={isFutureLocalDateInput(invoiceDate)}
                   />
                   {isFutureLocalDateInput(invoiceDate) ? <p className="mt-1 text-xs text-destructive" role="alert">A data de emissão da NF-e não pode ser futura.</p> : null}
+                </FieldRow>
+                <FieldRow label="Valor total da NF-e *" tooltip="Valor total do documento fiscal. Pode ser diferente da soma dos itens quando há frete, seguro, impostos, descontos ou outras parcelas.">
+                  <div className="relative">
+                    <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-muted-foreground">R$</span>
+                    <Input
+                      type="text"
+                      inputMode="decimal"
+                      required
+                      value={manualInvoiceTotal}
+                      onChange={(event) => setManualInvoiceTotal(event.target.value)}
+                      placeholder="0,00"
+                      className="pl-9"
+                      aria-label="Valor total da nota fiscal"
+                      aria-invalid={Boolean(manualInvoiceTotal.trim()) && manualInvoiceTotalNumber === null}
+                    />
+                    {manualInvoiceTotal.trim() && manualInvoiceTotalNumber === null ? (
+                      <p className="mt-1 text-xs text-destructive" role="alert">Informe um valor monetário válido, por exemplo 390,00.</p>
+                    ) : null}
+                  </div>
+                </FieldRow>
+                <FieldRow label="Chave de acesso da NF-e" tooltip="Campo opcional. Quando disponível, informe os 44 dígitos para reforçar a identificação e a prevenção de duplicidade.">
+                  <div>
+                    <Input
+                      value={manualAccessKey}
+                      onChange={(event) => setManualAccessKey(digitsOnly(event.target.value).slice(0, 44))}
+                      inputMode="numeric"
+                      maxLength={44}
+                      placeholder="44 dígitos (opcional)"
+                      aria-invalid={Boolean(manualAccessKey) && !manualAccessKeyValid}
+                    />
+                    {manualAccessKey ? (
+                      <p className={`mt-1 text-xs ${manualAccessKeyValid ? "text-emerald-700" : "text-amber-700"}`} role="status">
+                        {manualAccessKeyDigits.length} de 44 dígitos
+                        {manualAccessKeyDigits.length === 44
+                          ? manualAccessKeyValid ? " — chave válida" : " — confira os dígitos"
+                          : ""}
+                      </p>
+                    ) : null}
+                  </div>
                 </FieldRow>
                 {manualDuplicateCheckEnabled && manualDuplicate ? (
                   <DuplicateInvoiceNotice
@@ -1709,6 +1832,14 @@ function EntriesPage() {
                     placeholder="8380/2026"
                   />
                 </FieldRow>
+                <FieldRow label="Número do Contrato">
+                  <Input
+                    className="min-w-0 flex-1"
+                    value={cContractNumber}
+                    onChange={(event) => setCContractNumber(event.target.value)}
+                    placeholder="Número/ano do contrato (quando houver)"
+                  />
+                </FieldRow>
               </>
             ) : null}
 
@@ -1738,6 +1869,7 @@ function EntriesPage() {
               areas={(areas ?? []).map((area) => ({ _id: area._id, name: area.name }))}
               defaultAreaName={(areas ?? []).find((area) => area._id === areaId)?.name}
               disableAreaSelection={Boolean(manualDraft)}
+              requireUnitCost={manualOriginType === "purchase"}
               onUpdateItem={handleManualItemUpdate}
               onAddItem={() => setItems((current) => [...current, emptyEntryItem()])}
               onRemoveItem={(index) =>
@@ -1745,6 +1877,38 @@ function EntriesPage() {
               }
               onNewProduct={(index) => openQuickProductForManualItem(index ?? 0)}
             />
+            {manualOriginType === "purchase" ? (
+              <div className="rounded-lg border p-3 space-y-1 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-muted-foreground">{manualItemCostSummary.allPriced ? "Soma dos itens (quantidade × custo unitário)" : "Subtotal parcial dos itens"}</span>
+                  <strong>{formatCurrency(manualItemCostSummary.subtotal)}</strong>
+                </div>
+                {manualInvoiceTotalNumber !== null && manualItemCostSummary.allPriced ? (
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Valor total da NF-e</span>
+                      <strong>{formatCurrency(manualInvoiceTotalNumber)}</strong>
+                    </div>
+                    {manualInvoiceDifference !== null && Math.abs(manualInvoiceDifference) > 0.009 ? (
+                      <p className="text-xs text-amber-700" role="status">
+                        {manualInvoiceDifference > 0
+                          ? `O total da nota está ${formatCurrency(Math.abs(manualInvoiceDifference))} acima da soma dos itens.`
+                          : `A soma dos itens está ${formatCurrency(Math.abs(manualInvoiceDifference))} acima do total da nota.`}
+                        {" "}A diferença pode decorrer de frete, seguro, impostos, descontos ou outras parcelas. Confira os valores no documento antes de registrar.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-emerald-700" role="status">
+                        A soma dos itens confere com o valor total informado da nota.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Preencha o custo unitário de todos os itens e o valor total da nota para concluir a conferência.
+                  </p>
+                )}
+              </div>
+            ) : null}
           </div>
 
           <DialogFooter className="gap-2">
