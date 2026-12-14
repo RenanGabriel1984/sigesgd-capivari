@@ -368,6 +368,7 @@ function EntriesPage() {
   const [danfeResumeMode, setDanfeResumeMode] = useState(false);
   const [nfeOpen, setNfeOpen] = useState(false);
   const [supplierOpen, setSupplierOpen] = useState(false);
+  const [supplierTarget, setSupplierTarget] = useState<"nfe" | "manual">("nfe");
   const xmlInputRef = useRef<HTMLInputElement>(null);
 
   // ── Entrada manual ──
@@ -545,16 +546,20 @@ function EntriesPage() {
   }, []);
 
   const handleSupplierCreated = useCallback((newId: string) => {
-    setcSupplierId(newId);
-    setNfeSupplierId(newId);
-    setNfeSupplierAmbiguity(null);
+    if (supplierTarget === "manual") {
+      setcSupplierId(newId);
+    } else {
+      setNfeSupplierId(newId);
+      setNfeSupplierAmbiguity(null);
+    }
     setSupplierOpen(false);
     setNewSupplierName("");
     setNewSupplierCnpj("");
     toast.success("Fornecedor criado e selecionado");
-  }, []);
+  }, [supplierTarget]);
 
   const handleStartSupplierCreate = () => {
+    setSupplierTarget("nfe");
     setNewSupplierName(nfe.emitterName ?? "");
     setNewSupplierCnpj(nfe.emitterCnpj ?? "");
     setSupplierOpen(true);
@@ -1587,7 +1592,7 @@ function EntriesPage() {
               <>
                 <FieldRow label="Fornecedor cadastrado *">
                   <div className="flex flex-wrap gap-2"><div className="min-w-0 flex-1"><SupplierSelect value={cSupplierId} onChange={setcSupplierId} suppliers={supplierList} /></div>
-                    <Button type="button" variant="outline" size="sm" onClick={() => { setNewSupplierName(manualOriginDescription.trim()); setNewSupplierCnpj(""); setSupplierOpen(true); }}>Cadastrar fornecedor</Button>
+                    <Button type="button" variant="outline" size="sm" onClick={() => { setSupplierTarget("manual"); setNewSupplierName(manualOriginDescription.trim()); setNewSupplierCnpj(""); setSupplierOpen(true); }}>Cadastrar fornecedor</Button>
                   </div>
                 </FieldRow>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
