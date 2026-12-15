@@ -152,7 +152,7 @@ export function NewEntryItemsEditor({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3">
               <div>
                 <Label className="text-xs">Natureza do item</Label>
                 <Select
@@ -167,6 +167,9 @@ export function NewEntryItemsEditor({
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">Quantidade *</Label>
                 <Input
