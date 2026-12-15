@@ -222,6 +222,7 @@ type ManualEntryItem = {
   locationId: string;
   photoStorageId: string;
   supplierLotNumber: string;
+  materialType?: MaterialType | "";
 };
 
 const emptyEntryItem = (): ManualEntryItem => ({
@@ -236,6 +237,7 @@ const emptyEntryItem = (): ManualEntryItem => ({
   locationId: "",
   photoStorageId: "",
   supplierLotNumber: "",
+  materialType: "",
 });
 
 /** Linhas pendentes de conferência — nenhuma associação inventada. */
@@ -861,7 +863,7 @@ function EntriesPage() {
     if (!item) return;
     setQuickProductMode("manual");
     setQuickProductItemIndex(index);
-    setQuickProductForm({ name: "", description: "", categoryId: "", unitOfMeasure: "un", brand: item.brand || "", model: item.model || "", specification: item.specification || "" });
+    setQuickProductForm({ name: "", description: "", categoryId: "", unitOfMeasure: "un", brand: item.brand || "", model: item.model || "", specification: item.specification || "", hasSerial: false });
     setQuickProductOpen(true);
   };
 
@@ -900,6 +902,7 @@ function EntriesPage() {
         brand: quickProductForm.brand || undefined,
         model: quickProductForm.model || undefined,
         specification: quickProductForm.specification || undefined,
+        hasSerial: quickProductForm.hasSerial || undefined,
         minimumStock: 0,
         idealStock: 0,
         maximumStock: 0,
@@ -1052,10 +1055,9 @@ function EntriesPage() {
             areaId: nfeDestination.areaId ?? "",
           }
         : null);
-    // D1: material permanente é decidido pelo destino RESOLVIDO (override ou
-    // estado persistido), nunca por um default.
+    // A classificação do cabeçalho é o padrão; cada item pode sobrescrevê-la.
     const effectiveMaterialType =
-      destinationOverride?.materialType ?? nfeDestination.materialType;
+      destinationOverride?.materialType ?? nfeDestination.materialType ?? nfeDraft?.materialType ?? "consumption";
     const receivedAtTimestamp = localDateInputToTimestamp(
       receivedDateOverride ?? nfeReceivedDate,
     );
@@ -1080,6 +1082,7 @@ function EntriesPage() {
           matchSource: row.matchSource,
           matchScore: row.matchScore,
           associationType: row.associationType,
+          materialType: row.materialType,
         })),
         {
           supplierId: nfeSupplierId ?? undefined,
@@ -1151,9 +1154,10 @@ function EntriesPage() {
             ...item,
             productId: item.productId as any,
             locationId: item.locationId as any,
+            materialType: item.materialType ?? effectiveMaterialType,
           })),
         },
-        requiresPatrimonyUnits: effectiveMaterialType === "permanent",
+        requiresPatrimonyUnits: nfeItems.some((row) => (row.materialType ?? effectiveMaterialType) === "permanent"),
       });
 
       showImportWarnings(result.warnings);
@@ -1390,9 +1394,10 @@ function EntriesPage() {
             locationId: item.locationId as any,
             photoStorageId: item.photoStorageId || undefined,
             supplierLotNumber: item.supplierLotNumber || undefined,
+            materialType: item.materialType || manualMaterialType,
           })),
         },
-        requiresPatrimonyUnits: manualMaterialType === "permanent",
+        requiresPatrimonyUnits: items.some((item) => (item.materialType || manualMaterialType) === "permanent"),
       });
 
       showImportWarnings(result.warnings);
