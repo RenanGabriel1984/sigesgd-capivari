@@ -635,6 +635,9 @@ const schema = defineSchema(
       matchSource: v.optional(v.string()),
       matchScore: v.optional(v.number()),
       associationType: v.optional(v.string()),
+      // A natureza do item pode divergir da classificação padrão da entrada.
+      // Ausente em dados antigos: nesses casos vale entries.materialType.
+      materialType: v.optional(materialTypeValidator),
     }).index("by_entry", ["entryId"])
       .index("by_product", ["productId"]),
 

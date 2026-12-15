@@ -136,7 +136,8 @@ export function NfeDestinationDialog({
           </div>
 
           <div>
-            <Label className="text-xs">Tipo de material *</Label>
+            <Label className="text-xs">Tipo de material padrão *</Label>
+            <p className="mb-2 text-xs text-muted-foreground">Este padrão vale para os itens sem classificação específica definida na conferência. Cada linha pode ser marcada individualmente como consumo ou permanente.</p>
             <Select
               value={materialType ?? ""}
               onValueChange={(v) => setMaterialType(v as MaterialType)}
@@ -192,8 +193,7 @@ export function NfeDestinationDialog({
 
           {!materialType && (
             <p className="text-xs text-amber-700">
-              Escolha explicitamente entre material de consumo e material permanente. A entrada
-              não é registrada sem essa classificação.
+              Escolha o tipo padrão para as linhas que herdarem a classificação da entrada.
             </p>
           )}
         </div>

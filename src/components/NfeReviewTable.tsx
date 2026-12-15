@@ -17,6 +17,7 @@ import { useState } from "react";
 import type { ChangeEvent } from "react";
 import { Trash2 } from "lucide-react";
 import { formatCurrency } from "@/lib/br-validators";
+import { MATERIAL_TYPE_LABELS, type MaterialType } from "@/lib/material-types";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,6 +65,8 @@ export type NfeReviewRow = {
   /** Área específica; ausente significa herdar a área do cabeçalho. */
   areaId?: string;
   supplierLot?: string;
+  /** Natureza específica; ausente herda a classificação padrão da entrada. */
+  materialType?: MaterialType;
   /** Valores reconhecidos no documento (comparação/destaque de alteração). */
   originalValues?: NfeItemOriginalValues;
 };
@@ -488,7 +491,25 @@ export function NfeReviewTable({
                   </p>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  {/* Natureza do item — pode divergir do padrão definido para a entrada. */}
+                  <div className="min-w-0 max-w-full overflow-hidden">
+                    <span className="block text-[10px] uppercase text-muted-foreground">Natureza do item</span>
+                    <Select
+                      value={review.materialType ?? "default"}
+                      onValueChange={(value) => onUpdate(index, { materialType: value === "default" ? undefined : value as MaterialType })}
+                    >
+                      <SelectTrigger className="mt-1 h-8 w-full min-w-0">
+                        <SelectValue placeholder="Padrão da entrada" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="default">Padrão da entrada</SelectItem>
+                        <SelectItem value="consumption">{MATERIAL_TYPE_LABELS.consumption}</SelectItem>
+                        <SelectItem value="permanent">{MATERIAL_TYPE_LABELS.permanent}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="mt-1 text-[10px] text-muted-foreground">Use uma classificação específica quando o item tiver natureza diferente dos demais.</p>
+                  </div>
                   {/* Local */}
                   <div className="min-w-0 max-w-full overflow-hidden">
                     <span className="block text-[10px] uppercase text-muted-foreground">

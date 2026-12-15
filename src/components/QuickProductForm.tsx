@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -165,6 +166,11 @@ export function QuickProductForm({
               onChange={(event) => onFormChange({ model: event.target.value })}
               placeholder="Opcional — somente quando houver evidência no documento"
             />
+          </div>
+
+          <div className="flex items-center gap-2 rounded-md border p-3">
+            <Checkbox id="quick-product-has-serial" checked={form.hasSerial} onCheckedChange={(checked) => onFormChange({ hasSerial: checked === true })} />
+            <label htmlFor="quick-product-has-serial" className="text-sm">Exige número de série na identificação de cada unidade</label>
           </div>
 
           <div className="grid grid-cols-1 gap-2">

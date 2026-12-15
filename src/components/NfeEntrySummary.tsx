@@ -24,6 +24,7 @@ import {
   formatIsoDateBrazilian,
 } from "@/lib/br-validators";
 import type { NfeEntrySummaryData } from "@/lib/nfe-summary";
+import { MATERIAL_TYPE_LABELS } from "@/lib/material-types";
 
 export interface NfeEntrySummaryProps {
   summary: NfeEntrySummaryData;
@@ -177,7 +178,7 @@ export function NfeEntrySummary({
                   </div>
                 )}
 
-                <dl className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                <dl className="grid grid-cols-1 gap-3 sm:grid-cols-5">
                   <SummaryField
                     label="Quantidade"
                     value={`${item.quantity} ${item.unit}`.trim() || "—"}
@@ -193,6 +194,7 @@ export function NfeEntrySummary({
                     value={formatCurrency(item.totalValue)}
                     mono
                   />
+                  <SummaryField label="Natureza do item" value={item.materialType ? MATERIAL_TYPE_LABELS[item.materialType] : "Padrão da entrada"} />
                   <SummaryField label="Produto associado" value={item.productName} />
                 </dl>
 

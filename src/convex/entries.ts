@@ -1,7 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { validateEntryUnits } from "../lib/material-types";
+import { resolveEntryItemMaterialType, validateEntryUnits } from "../lib/material-types";
 import {
   duplicateInvoiceMessage,
   entryInvoiceFingerprint,
@@ -309,6 +309,7 @@ export const create = mutation({
       matchSource: v.optional(v.string()),
       matchScore: v.optional(v.number()),
       associationType: v.optional(v.string()),
+      materialType: v.optional(v.union(v.literal("consumption"), v.literal("permanent"))),
     })),
   },
   handler: async (ctx, args) => {
@@ -442,6 +443,8 @@ export const create = mutation({
         matchSource: item.matchSource,
         matchScore: item.matchScore,
         associationType: item.associationType,
+        // Preserve only an explicit per-line override; otherwise inherit the entry default.
+        materialType: item.materialType,
       });
     }
 
@@ -496,20 +499,19 @@ export const confirm = mutation({
       throw new Error(duplicateInvoiceMessage(conflictingInvoice, entry));
     }
 
-    // ── Unidades patrimoniais (material permanente) ──
+    // ── Unidades patrimoniais por item ──
+    // Itens antigos sem classificação própria herdam entries.materialType.
     const entryUnits = await ctx.db
       .query("entryItemUnits")
       .withIndex("by_entry", (q: any) => q.eq("entryId", args.entryId))
       .collect();
-    if (entry.materialType === "permanent") {
-      for (const item of items) {
-        const product: any = await ctx.db.get(item.productId);
-        const itemUnits = entryUnits
-          .filter((u: any) => u.entryItemId === item._id)
-          .map((u: any) => ({
-            patrimonyNumber: u.patrimonyNumber,
-            serialNumber: u.serialNumber,
-          }));
+    for (const item of items) {
+      const product: any = await ctx.db.get(item.productId);
+      const itemMaterialType = resolveEntryItemMaterialType(item.materialType, entry.materialType);
+      const itemUnits = entryUnits
+        .filter((unit: any) => unit.entryItemId === item._id)
+        .map((unit: any) => ({ patrimonyNumber: unit.patrimonyNumber, serialNumber: unit.serialNumber }));
+      if (itemMaterialType === "permanent") {
         const unitError = validateEntryUnits({
           materialType: "permanent",
           quantity: item.quantity,
@@ -518,12 +520,11 @@ export const confirm = mutation({
           requireSerial: product?.hasSerial === true,
         });
         if (unitError) throw new Error(unitError);
+      } else if (itemUnits.length > 0) {
+        throw new Error(
+          `O item "${product?.name ?? item.productId}" está classificado como material de consumo e não pode receber unidades patrimoniais.`
+        );
       }
-    } else if (entryUnits.length > 0) {
-      throw new Error(
-        "Esta entrada é de material de consumo e não possui unidades patrimoniais. " +
-        "Remova as unidades ou classifique a entrada como material permanente."
-      );
     }
 
     const now = Date.now();
@@ -574,7 +575,7 @@ export const confirm = mutation({
         supplierLotNumber: item.supplierLotNumber || undefined,
         active: true,
         observation: item.observation,
-        materialType: entry.materialType,
+        materialType: resolveEntryItemMaterialType(item.materialType, entry.materialType) ?? undefined,
         areaId: effectiveAreaId,
       });
 
@@ -705,6 +706,7 @@ export const addItem = mutation({
     matchSource: v.optional(v.string()),
     matchScore: v.optional(v.number()),
     associationType: v.optional(v.string()),
+    materialType: v.optional(v.union(v.literal("consumption"), v.literal("permanent"))),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireStockManagerOrAdmin(ctx);
@@ -744,6 +746,8 @@ export const addItem = mutation({
       matchSource: args.matchSource,
       matchScore: args.matchScore,
       associationType: args.associationType,
+      // Missing override intentionally inherits entries.materialType.
+      materialType: args.materialType,
     });
 
     await ctx.db.patch(args.entryId, { updatedAt: Date.now() });
@@ -776,6 +780,7 @@ export const updateItem = mutation({
     matchSource: v.optional(v.string()),
     matchScore: v.optional(v.number()),
     associationType: v.optional(v.string()),
+    materialType: v.optional(v.union(v.literal("consumption"), v.literal("permanent"))),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireStockManagerOrAdmin(ctx);
@@ -818,6 +823,16 @@ export const updateItem = mutation({
     if (args.matchSource !== undefined) updates.matchSource = args.matchSource;
     if (args.matchScore !== undefined) updates.matchScore = args.matchScore;
     if (args.associationType !== undefined) updates.associationType = args.associationType;
+    if (args.materialType !== undefined) {
+      updates.materialType = args.materialType;
+      if (args.materialType !== "permanent") {
+        const existingUnits = await ctx.db
+          .query("entryItemUnits")
+          .withIndex("by_entryItem", (q: any) => q.eq("entryItemId", args.itemId))
+          .collect();
+        for (const unit of existingUnits) await ctx.db.delete(unit._id);
+      }
+    }
 
     await ctx.db.patch(args.itemId, updates);
     await ctx.db.patch(item.entryId, { updatedAt: Date.now() });
@@ -893,13 +908,17 @@ export const editDraft = mutation({
     if (args.documentStorageId !== undefined) updates.documentStorageId = args.documentStorageId;
     if (args.materialType !== undefined) {
       updates.materialType = args.materialType;
-      // Material de consumo não guarda unidades patrimoniais
-      if (args.materialType !== "permanent") {
-        const existingUnits = await ctx.db
-          .query("entryItemUnits")
-          .withIndex("by_entry", (q: any) => q.eq("entryId", args.entryId))
-          .collect();
-        for (const u of existingUnits) await ctx.db.delete(u._id);
+      const items = await ctx.db.query("entryItems")
+        .withIndex("by_entry", (q: any) => q.eq("entryId", args.entryId))
+        .collect();
+      const units = await ctx.db.query("entryItemUnits")
+        .withIndex("by_entry", (q: any) => q.eq("entryId", args.entryId))
+        .collect();
+      const permanentItemIds = new Set(items
+        .filter((item: any) => resolveEntryItemMaterialType(item.materialType, args.materialType) === "permanent")
+        .map((item: any) => item._id as string));
+      for (const unit of units) {
+        if (!permanentItemIds.has(unit.entryItemId as string)) await ctx.db.delete(unit._id);
       }
     }
     if (args.areaId !== undefined) {
@@ -1104,19 +1123,15 @@ export const setUnits = mutation({
     if (!entry) throw new Error("Entrada não encontrada");
     if (entry.status !== "draft") throw new Error("Apenas entradas em rascunho podem registrar unidades patrimoniais");
 
-    if (args.units.length > 0 && entry.materialType !== "permanent") {
-      throw new Error(
-        "Unidades patrimoniais só existem para Material permanente. " +
-        "Classifique a entrada como material permanente primeiro."
-      );
-    }
-
-    // Todos os itens informados pertencem à entrada
+    // Unidades só podem apontar para linhas permanentes. A classificação da
+    // própria linha prevalece; registros antigos herdam o tipo do cabeçalho.
     const items = await ctx.db.query("entryItems").withIndex("by_entry", (q: any) => q.eq("entryId", args.entryId)).collect();
-    const itemIds = new Set(items.map((i: any) => i._id as string));
-    for (const u of args.units) {
-      if (!itemIds.has(u.entryItemId as string)) {
-        throw new Error("Item informado não pertence a esta entrada");
+    const itemById = new Map(items.map((item: any) => [item._id as string, item]));
+    for (const unit of args.units) {
+      const item: any = itemById.get(unit.entryItemId as string);
+      if (!item) throw new Error("Item informado não pertence a esta entrada");
+      if (resolveEntryItemMaterialType(item.materialType, entry.materialType) !== "permanent") {
+        throw new Error("Unidades patrimoniais só podem ser vinculadas a itens classificados como Material permanente.");
       }
     }
 
@@ -1155,7 +1170,6 @@ export const setUnits = mutation({
       .collect();
     for (const u of existing) await ctx.db.delete(u._id);
 
-    const itemById = new Map(items.map((i: any) => [i._id as string, i]));
     const now = Date.now();
     for (const u of args.units) {
       const item: any = itemById.get(u.entryItemId as string);

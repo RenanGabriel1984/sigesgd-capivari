@@ -11,6 +11,8 @@
  * REGRA FUNDAMENTAL: importar XML NÃO é entrada. Somente a confirmação
  * (entries.confirm) efetiva estoque, lote, movimentação e auditoria.
  */
+import type { MaterialType } from "./material-types";
+
 import { XMLParser } from "fast-xml-parser";
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
@@ -150,6 +152,8 @@ export interface NfeDraftItem {
   matchSource?: ProductMatchSource;
   matchScore?: number;
   associationType?: ProductAssociationType;
+  /** Natureza individual da linha; ausente herda a classificação padrão da entrada. */
+  materialType?: MaterialType;
 }
 
 export interface NfeDraft {
@@ -984,6 +988,7 @@ export function buildEntryDraftFromNfe(
     matchSource?: ProductMatchSource;
     matchScore?: number;
     associationType?: ProductAssociationType;
+    materialType?: MaterialType;
   }[],
   opts: {
     supplierId?: string;
@@ -1027,6 +1032,7 @@ export function buildEntryDraftFromNfe(
       matchSource: m.matchSource,
       matchScore: m.matchScore,
       associationType: m.associationType ?? "automatic",
+      materialType: m.materialType,
     };
   });
 

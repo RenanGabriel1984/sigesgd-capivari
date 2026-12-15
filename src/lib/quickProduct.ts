@@ -31,6 +31,7 @@ export type QuickProductFormState = {
   brand: string;
   model: string;
   specification: string;
+  hasSerial: boolean;
 };
 
 export const emptyQuickProductForm = (): QuickProductFormState => ({
@@ -41,6 +42,7 @@ export const emptyQuickProductForm = (): QuickProductFormState => ({
   brand: "",
   model: "",
   specification: "",
+  hasSerial: false,
 });
 
 /**
@@ -62,6 +64,7 @@ export function quickProductPrefill(item: NfeItem): QuickProductFormState {
     brand: hints.brand ?? "",
     model: hints.model ?? "",
     specification: "",
+    hasSerial: false,
   };
 }
 

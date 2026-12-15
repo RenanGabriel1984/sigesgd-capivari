@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateEntryUnits } from "@/lib/material-types";
+import { resolveEntryItemMaterialType, validateEntryUnits } from "@/lib/material-types";
 import { roleHasPermission } from "@/lib/rbac";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -18,8 +18,12 @@ const dialog = read("src/components/EntryPatrimonyDialog.tsx");
 describe("integração entre recebimento e cadastro de equipamentos", () => {
   it("lista somente unidades de entradas confirmadas de material permanente", () => {
     expect(assets).toContain("export const listUnlinkedEntryUnits = query");
-    expect(assets).toContain('entry.status !== "confirmed" || entry.materialType !== "permanent"');
+    expect(assets).toContain('entry.status !== "confirmed"');
+    expect(assets).toContain('resolveEntryItemMaterialType(item?.materialType, entry.materialType) !== "permanent"');
     expect(assets).toContain("!unit.assetId");
+    expect(resolveEntryItemMaterialType("permanent", "consumption")).toBe("permanent");
+    expect(resolveEntryItemMaterialType("consumption", "permanent")).toBe("consumption");
+    expect(resolveEntryItemMaterialType(undefined, "permanent")).toBe("permanent");
   });
 
   it("cria ou associa o equipamento usando vínculo reverso e identificadores existentes", () => {
@@ -76,6 +80,8 @@ describe("identificação de equipamentos e solicitação de baixa patrimonial",
     expect(setUnits).toContain("patrimonyNumber: u.patrimonyNumber?.trim() || undefined");
     expect(setUnits).not.toContain("patrimonyRegistrationStatus");
     expect(setUnits).not.toContain("patrimonyAssignedByUserId");
+    expect(assets).toContain('patrimonyRegistrationStatus: "registered"');
+    expect(assets).toContain("patrimonyAssignedByUserId: userId");
     expect(setUnits).not.toContain('v.literal("disposed")');
     expect(editor).toContain("UNIT_OPERATIONAL_STATUSES");
     expect(assets).toContain("export const assignPatrimonyNumber = mutation");

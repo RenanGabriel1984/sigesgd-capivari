@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { MATERIAL_TYPE_LABELS, PATRIMONY_STATUS_LABELS, type MaterialType, type PatrimonyStatus } from "@/lib/material-types";
+import { MATERIAL_TYPE_LABELS, PATRIMONY_STATUS_LABELS, resolveEntryItemMaterialType, type MaterialType, type PatrimonyStatus } from "@/lib/material-types";
 import {
   digitsOnly,
   formatAccessKeyPrint,
@@ -109,7 +109,7 @@ export function EntryDetailsDialog({ entryId, onClose }: {
                   <DetailField label="Número da entrada" value={entry.entryNumber} />
                   <DetailField label="Tipo de entrada" value={originLabel(entry.originType)} />
                   <DetailField
-                    label="Tipo de material"
+                    label="Tipo de material padrão"
                     value={entry.materialType
                       ? MATERIAL_TYPE_LABELS[entry.materialType as MaterialType] ?? entry.materialType
                       : "Não informado"}
@@ -174,6 +174,7 @@ export function EntryDetailsDialog({ entryId, onClose }: {
                           ) : null}
                         </div>
                         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                          <DetailField label="Natureza do item" value={(() => { const type = resolveEntryItemMaterialType(item.materialType, entry.materialType); return type ? MATERIAL_TYPE_LABELS[type] : "Não classificada"; })()} />
                           <DetailField label="Quantidade recebida" value={`${item.quantity} ${item.unitOfMeasure}`} />
                           <DetailField label="Custo unitário" value={formatCurrency(item.unitCost)} />
                           <DetailField label="Custo total" value={formatCurrency(item.totalCost)} />

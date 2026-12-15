@@ -152,6 +152,23 @@ export function NewEntryItemsEditor({
               </div>
             </div>
 
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <Label className="text-xs">Natureza do item</Label>
+                <Select
+                  value={item.materialType || "default"}
+                  onValueChange={(value) => onUpdateItem(index, "materialType", value === "default" ? "" : value)}
+                >
+                  <SelectTrigger className="mt-1 h-8"><SelectValue placeholder="Padrão da entrada" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">Padrão da entrada</SelectItem>
+                    <SelectItem value="consumption">Material de consumo</SelectItem>
+                    <SelectItem value="permanent">Material permanente</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">Quantidade *</Label>
