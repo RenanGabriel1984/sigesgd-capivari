@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PatrimonyUnitsEditor } from "@/components/PatrimonyUnitsEditor";
-import { validateEntryUnits, type PatrimonyUnitDraft } from "@/lib/material-types";
+import { resolveEntryItemMaterialType, validateEntryUnits, type PatrimonyUnitDraft } from "@/lib/material-types";
 
 export interface EntryPatrimonyDialogProps {
   open: boolean;
@@ -51,7 +51,8 @@ export function EntryPatrimonyDialog({
     | {
         _id: string;
         entryNumber: string;
-        items?: Array<{ _id: string; productId: string; quantity: number }>;
+        materialType?: "consumption" | "permanent";
+        items?: Array<{ _id: string; productId: string; quantity: number; materialType?: "consumption" | "permanent" }>;
       }
     | null
     | undefined;
@@ -64,12 +65,14 @@ export function EntryPatrimonyDialog({
 
   const items = useMemo(
     () =>
-      (entry?.items ?? []).map((item) => ({
-        _id: item._id,
-        productId: item.productId,
-        quantity: String(item.quantity),
-      })),
-    [entry?.items],
+      (entry?.items ?? [])
+        .filter((item) => resolveEntryItemMaterialType(item.materialType, entry?.materialType) === "permanent")
+        .map((item) => ({
+          _id: item._id,
+          productId: item.productId,
+          quantity: String(item.quantity),
+        })),
+    [entry?.items, entry?.materialType],
   );
 
   const validateAll = (): string | null => {
