@@ -16,6 +16,7 @@
  * confirmar a entrada continua sendo uma ação explícita no fluxo existente
  * (`api.entries.create` + `api.entries.confirm`).
  */
+import type { MaterialType } from "./material-types";
 import {
   canContinueNfeReview,
   pendingNfeItemsSummary,
@@ -33,6 +34,7 @@ export interface NfeAdvanceRow {
   locationId?: string;
   areaId?: string;
   supplierLot?: string;
+  materialType?: MaterialType;
 }
 
 export type NfeAdvanceResult =
@@ -121,6 +123,7 @@ export interface NfeSummaryItem {
   locationName?: string;
   areaName?: string;
   supplierLot?: string;
+  materialType?: MaterialType;
 }
 
 
@@ -263,6 +266,7 @@ export function buildNfeEntrySummary(input: {
         ? "Área selecionada não encontrada"
         : "Área padrão será definida na confirmação"),
       supplierLot: row.supplierLot || undefined,
+      materialType: row.materialType,
     };
   });
 
