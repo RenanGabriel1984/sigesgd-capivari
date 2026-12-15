@@ -95,6 +95,8 @@ export interface DanfeItem {
   unit: string;
   unitValue: number;
   totalValue: number;
+  /** Números de série lidos no bloco associado a este item da DANFE. */
+  serialNumbers?: string[];
   /**
    * Linha ORIGINAL do OCR quando o item ainda depende de conferência. Serve
    * para o operador ver o texto exato que o documento produziu — inclusive os
@@ -2438,6 +2440,116 @@ function itemReviewNotes(item: {
   return notes;
 }
 
+const DANFE_SERIAL_LABEL =
+  /(?:\\bS[ÉE]RIE\\s*\\(\\s*S\\s*\\)|\\bS[ÉE]RIES\\b|\\bN[º°O]?\\s*(?:DE\\s*)?S[ÉE]RIE\\b)\\s*[:：=]/i;
+const DANFE_SERIAL_STOP =
+  /^(?:C[ÁA]LCULO\\s+DO\\s+IMPOSTO|TRANSPORTADOR|DADOS\\s+ADICIONAIS|FATURA|PROTOCOLO|RESERVADO\\s+AO\\s+FISCO)\\b/i;
+
+/** Reconhece uma nova linha de produto mesmo quando seus valores ainda não foram interpretados. */
+function startsAnotherDanfeItem(line: string): boolean {
+  const tokens = splitItemTokens(line);
+  if (
+    parseItemTokens(tokens) ||
+    parseItemTokens(tokens, { allowNoIndex: true })
+  ) return true;
+  return (
+    ITEM_INDEX_RE.test(tokens[0] ?? "") &&
+    ITEM_CODE_RE.test(tokens[1] ?? "") &&
+    tokens.slice(2, 7).some((token) => /[A-Za-zÀ-ÿ]{3,}/.test(token))
+  );
+}
+
+function readSerialCandidates(raw: string): string[] {
+  const matches = raw.match(/[A-Za-z0-9][A-Za-z0-9._/-]{5,39}/g) ?? [];
+  return matches
+    .map((value) => value.replace(/[._/-]+$/g, ""))
+    .filter((value) =>
+      value.length >= 6 &&
+      value.length <= 40 &&
+      /\\d/.test(value) &&
+      /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value)
+    );
+}
+
+/**
+ * Lê somente o bloco explicitamente rotulado como série(s), a partir da linha
+ * do item atual e antes do próximo produto/seção. Nunca transforma NCM, CST,
+ * quantidades ou a série fiscal da NF em número de série de equipamento.
+ */
+function extractItemSerialNumbers(
+  lines: readonly string[],
+  itemStartIndex: number,
+  endExclusive: number,
+): { serialNumbers: string[]; duplicateCount: number } {
+  let readingSerials = false;
+  const found: string[] = [];
+  const end = Math.min(lines.length, Math.max(itemStartIndex, endExclusive));
+
+  for (let index = Math.max(0, itemStartIndex); index < end; index++) {
+    const line = lines[index];
+    if (index > itemStartIndex && startsAnotherDanfeItem(line)) break;
+    if (DANFE_SERIAL_STOP.test(line)) break;
+
+    const label = line.match(DANFE_SERIAL_LABEL);
+    let serialText = "";
+    if (label) {
+      readingSerials = true;
+      serialText = line.slice((label.index ?? 0) + label[0].length);
+    } else if (readingSerials) {
+      serialText = line;
+    } else {
+      continue;
+    }
+
+    found.push(...readSerialCandidates(serialText));
+  }
+
+  const seen = new Set<string>();
+  const serialNumbers: string[] = [];
+  let duplicateCount = 0;
+  for (const serial of found) {
+    const key = serial.trim().toLocaleUpperCase("pt-BR");
+    if (seen.has(key)) {
+      duplicateCount++;
+      continue;
+    }
+    seen.add(key);
+    serialNumbers.push(serial.trim());
+  }
+  return { serialNumbers, duplicateCount };
+}
+
+function attachItemSerialNumbers(
+  items: DanfeItem[],
+  lines: readonly string[],
+): DanfeItem[] {
+  return items.map((item, index) => {
+    const start = Math.max(0, (item.lineNumber ?? 1) - 1);
+    const nextItemLine = items[index + 1]?.lineNumber;
+    const endExclusive = nextItemLine ? Math.max(start + 1, nextItemLine - 1) : lines.length;
+    const { serialNumbers, duplicateCount } = extractItemSerialNumbers(lines, start, endExclusive);
+    if (serialNumbers.length === 0) return item;
+
+    const reviewNotes = [...(item.reviewNotes ?? [])];
+    if (serialNumbers.length !== Math.round(item.quantity)) {
+      reviewNotes.push(
+        `Foram lidos ${serialNumbers.length} número(s) de série para ${item.quantity} unidade(s); confira a lista antes de confirmar.`,
+      );
+    }
+    if (duplicateCount > 0) {
+      reviewNotes.push(
+        `O OCR repetiu ${duplicateCount} número(s) de série entre as fontes de leitura; duplicatas foram exibidas uma única vez.`,
+      );
+    }
+
+    return {
+      ...item,
+      serialNumbers,
+      ...(reviewNotes.length ? { needsReview: true, reviewNotes } : {}),
+    };
+  });
+}
+
 function extractItems(lines: string[], lineSources?: readonly string[]): DanfeItem[] {
   const items: Array<DanfeItem & { source?: string }> = [];
   const seen = new Set<string>();
@@ -2508,7 +2620,8 @@ function extractItems(lines: string[], lineSources?: readonly string[]): DanfeIt
 
   const merged = mergeTruncatedItems(items, sourcesKnown);
   const deduped = dedupeOcrTwins(merged);
-  return deduped.map(({ source: _source, ...item }) => item);
+  const cleanItems = deduped.map(({ source: _source, ...item }) => item);
+  return attachItemSerialNumbers(cleanItems, lines);
 }
 
 /**
