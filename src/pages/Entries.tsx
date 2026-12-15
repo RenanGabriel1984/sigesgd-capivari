@@ -1154,7 +1154,7 @@ function EntriesPage() {
             ...item,
             productId: item.productId as any,
             locationId: item.locationId as any,
-            materialType: item.materialType ?? effectiveMaterialType,
+            materialType: item.materialType,
           })),
         },
         requiresPatrimonyUnits: entryRequiresPatrimonyUnits(
@@ -1397,7 +1397,7 @@ function EntriesPage() {
             locationId: item.locationId as any,
             photoStorageId: item.photoStorageId || undefined,
             supplierLotNumber: item.supplierLotNumber || undefined,
-            materialType: item.materialType || manualMaterialType,
+            materialType: item.materialType || undefined,
           })),
         },
         requiresPatrimonyUnits: entryRequiresPatrimonyUnits(
