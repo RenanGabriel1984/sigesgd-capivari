@@ -233,6 +233,7 @@ export function buildNfeEntrySummary(input: {
   locations?: ReadonlyArray<{ _id: string; name: string }>;
   areas?: ReadonlyArray<{ _id: string; name: string }>;
   defaultAreaId?: string;
+  defaultMaterialType?: MaterialType;
   supplier?: { legalName: string; cnpj?: string | null } | null;
   afNumber?: string;
   processNumber?: string;
@@ -266,7 +267,7 @@ export function buildNfeEntrySummary(input: {
         ? "Área selecionada não encontrada"
         : "Área padrão será definida na confirmação"),
       supplierLot: row.supplierLot || undefined,
-      materialType: row.materialType,
+      materialType: row.materialType ?? input.defaultMaterialType,
     };
   });
 
