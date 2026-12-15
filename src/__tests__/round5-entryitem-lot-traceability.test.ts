@@ -67,7 +67,8 @@ describe("entries.confirm: cadeia de rastreabilidade completa", () => {
   });
 
   it("o tipo de material da entrada continua propagado para o lote", () => {
-    expect(body).toMatch(/materialType:\s*entry\.materialType/);
+    expect(body).toMatch(/materialType:\s*resolveEntryItemMaterialType\(item\.materialType, entry\.materialType\)/);
+    expect(body).toContain("Itens antigos sem classificação própria herdam entries.materialType.");
   });
 
   it("a movimentação de entrada referencia o lote criado", () => {
