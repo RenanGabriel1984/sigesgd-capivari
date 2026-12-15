@@ -705,6 +705,7 @@ export const addItem = mutation({
     matchSource: v.optional(v.string()),
     matchScore: v.optional(v.number()),
     associationType: v.optional(v.string()),
+    materialType: v.optional(v.union(v.literal("consumption"), v.literal("permanent"))),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireStockManagerOrAdmin(ctx);
@@ -744,6 +745,7 @@ export const addItem = mutation({
       matchSource: args.matchSource,
       matchScore: args.matchScore,
       associationType: args.associationType,
+      materialType: args.materialType ?? entry.materialType,
     });
 
     await ctx.db.patch(args.entryId, { updatedAt: Date.now() });
@@ -776,6 +778,7 @@ export const updateItem = mutation({
     matchSource: v.optional(v.string()),
     matchScore: v.optional(v.number()),
     associationType: v.optional(v.string()),
+    materialType: v.optional(v.union(v.literal("consumption"), v.literal("permanent"))),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireStockManagerOrAdmin(ctx);
@@ -818,6 +821,16 @@ export const updateItem = mutation({
     if (args.matchSource !== undefined) updates.matchSource = args.matchSource;
     if (args.matchScore !== undefined) updates.matchScore = args.matchScore;
     if (args.associationType !== undefined) updates.associationType = args.associationType;
+    if (args.materialType !== undefined) {
+      updates.materialType = args.materialType;
+      if (args.materialType !== "permanent") {
+        const existingUnits = await ctx.db
+          .query("entryItemUnits")
+          .withIndex("by_entryItem", (q: any) => q.eq("entryItemId", args.itemId))
+          .collect();
+        for (const unit of existingUnits) await ctx.db.delete(unit._id);
+      }
+    }
 
     await ctx.db.patch(args.itemId, updates);
     await ctx.db.patch(item.entryId, { updatedAt: Date.now() });
@@ -893,13 +906,17 @@ export const editDraft = mutation({
     if (args.documentStorageId !== undefined) updates.documentStorageId = args.documentStorageId;
     if (args.materialType !== undefined) {
       updates.materialType = args.materialType;
-      // Material de consumo não guarda unidades patrimoniais
-      if (args.materialType !== "permanent") {
-        const existingUnits = await ctx.db
-          .query("entryItemUnits")
-          .withIndex("by_entry", (q: any) => q.eq("entryId", args.entryId))
-          .collect();
-        for (const u of existingUnits) await ctx.db.delete(u._id);
+      const items = await ctx.db.query("entryItems")
+        .withIndex("by_entry", (q: any) => q.eq("entryId", args.entryId))
+        .collect();
+      const units = await ctx.db.query("entryItemUnits")
+        .withIndex("by_entry", (q: any) => q.eq("entryId", args.entryId))
+        .collect();
+      const permanentItemIds = new Set(items
+        .filter((item: any) => resolveEntryItemMaterialType(item.materialType, args.materialType) === "permanent")
+        .map((item: any) => item._id as string));
+      for (const unit of units) {
+        if (!permanentItemIds.has(unit.entryItemId as string)) await ctx.db.delete(unit._id);
       }
     }
     if (args.areaId !== undefined) {
