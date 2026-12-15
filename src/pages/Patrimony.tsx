@@ -53,6 +53,7 @@ export default function PatrimonyPage() {
   const assignPatrimonyNumber = useMutation(api.assets.assignPatrimonyNumber);
 
   const [search, setSearch] = useState("");
+  const [pendingPatrimonySearch, setPendingPatrimonySearch] = useState("");
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   const [reason, setReason] = useState("");
   const [requestObservation, setRequestObservation] = useState("");
@@ -66,7 +67,18 @@ export default function PatrimonyPage() {
   const [patrimonyObservation, setPatrimonyObservation] = useState("");
   const canRequestDisposal = roleHasPermission(currentUser?.role, "equipment.manage");
   const canAssignPatrimony = roleHasPermission(currentUser?.role, "patrimony.assign");
-  const pendingPatrimonyAssets = (assets ?? []).filter((asset) => asset.active !== false && !asset.patrimonyNumber?.trim());
+  const pendingPatrimonyAssets = useMemo(() => {
+    const q = pendingPatrimonySearch.trim().toLocaleLowerCase("pt-BR");
+    return (assets ?? []).filter((asset) => {
+      if (asset.active === false || asset.patrimonyNumber?.trim()) return false;
+      if (!q) return true;
+      const searchable = [
+        asset.serialNumber, asset.manufacturer, asset.model, asset.assetType,
+        asset.sourceEntry?.invoiceNumber, asset.sourceEntry?.entryNumber,
+      ].filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
+      return q.split(/\\s+/).every((token) => searchable.includes(token));
+    });
+  }, [assets, pendingPatrimonySearch]);
 
   const availableAssets = useMemo(() => {
     const q = search.trim().toLocaleLowerCase("pt-BR");
@@ -189,21 +201,29 @@ export default function PatrimonyPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Equipamentos aguardando tombamento</CardTitle>
-              <p className="text-sm text-muted-foreground">Equipamentos recebidos pela TI sem número patrimonial. O Departamento de Patrimônio pode associar o número posteriormente, sem alterar a entrada ou o estoque.</p>
+              <p className="text-sm text-muted-foreground">Pesquise pela série da máquina ou pela nota fiscal. Ao informar o número patrimonial, o sistema o vincula ao equipamento e à unidade recebida, preservando a rastreabilidade da entrada.</p>
+              <div className="relative mt-3 max-w-lg">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input value={pendingPatrimonySearch} onChange={(event) => setPendingPatrimonySearch(event.target.value)} className="pl-9" placeholder="Buscar por número de série, modelo ou NF..." />
+              </div>
             </CardHeader>
             <CardContent>
               {assets === undefined ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">Carregando equipamentos...</p>
               ) : pendingPatrimonyAssets.length === 0 ? (
-                <p className="py-4 text-center text-sm text-muted-foreground">Não há equipamentos pendentes de tombamento.</p>
+                <p className="py-4 text-center text-sm text-muted-foreground">{pendingPatrimonySearch ? "Nenhum equipamento sem patrimônio corresponde à busca." : "Não há equipamentos pendentes de tombamento."}</p>
               ) : (
                 <Table>
-                  <TableHeader><TableRow><TableHead>Equipamento</TableHead><TableHead>Série</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Ação</TableHead></TableRow></TableHeader>
+                  <TableHeader><TableRow><TableHead>Equipamento</TableHead><TableHead>Série</TableHead><TableHead>Origem / modelo</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Ação</TableHead></TableRow></TableHeader>
                   <TableBody>
                     {pendingPatrimonyAssets.map((asset) => (
                       <TableRow key={asset._id}>
                         <TableCell className="font-medium">{equipmentLabel(asset)}</TableCell>
-                        <TableCell>{asset.serialNumber ?? "—"}</TableCell>
+                        <TableCell className="font-mono text-xs">{asset.serialNumber ?? "Série não informada"}</TableCell>
+                        <TableCell>
+                          <div className="text-sm">{asset.sourceEntry?.invoiceNumber ? `NF ${asset.sourceEntry.invoiceNumber}` : asset.sourceEntry?.entryNumber ?? "Origem não vinculada"}</div>
+                          <div className="text-xs text-muted-foreground">{asset.manufacturer ?? ""} {asset.model ?? ""}</div>
+                        </TableCell>
                         <TableCell><Badge variant="outline">{asset.status}</Badge></TableCell>
                         <TableCell className="text-right"><Button size="sm" onClick={() => setSelectedAssetForPatrimony(asset)}>Associar patrimônio</Button></TableCell>
                       </TableRow>
