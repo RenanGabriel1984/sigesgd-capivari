@@ -541,6 +541,7 @@ function EntriesPage() {
     locations: locationList,
     areas: (areas ?? []).map((area) => ({ _id: area._id, name: area.name })),
     defaultAreaId: nfeDestination.areaId ?? undefined,
+    defaultMaterialType: nfeDestination.materialType ?? undefined,
     supplier: nfeSupplier,
     afNumber:
       nfeAfNumber.trim() ||
