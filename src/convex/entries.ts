@@ -303,6 +303,7 @@ export const create = mutation({
       observation: v.optional(v.string()),
       // ── Identificadores originais da NF-e ──
       supplierCode: v.optional(v.string()),
+      documentSerialNumbers: v.optional(v.array(v.string())),
       ncm: v.optional(v.string()),
       cfop: v.optional(v.string()),
       ean: v.optional(v.string()),
@@ -437,6 +438,9 @@ export const create = mutation({
         supplierLotNumber: item.supplierLotNumber || undefined,
         observation: item.observation,
         supplierCode: item.supplierCode || undefined,
+        documentSerialNumbers: item.documentSerialNumbers
+          ?.map((serial) => serial.trim())
+          .filter(Boolean),
         ncm: item.ncm || undefined,
         cfop: item.cfop || undefined,
         ean: item.ean || undefined,
