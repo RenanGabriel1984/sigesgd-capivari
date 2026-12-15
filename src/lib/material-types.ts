@@ -25,6 +25,25 @@ export function isPermanent(materialType?: MaterialType | null): boolean {
   return materialType === "permanent";
 }
 
+/** Resolve a natureza efetiva de uma linha, preservando entradas legadas. */
+export function resolveEntryItemMaterialType(
+  itemMaterialType?: MaterialType | null,
+  entryMaterialType?: MaterialType | null,
+): MaterialType | null {
+  return itemMaterialType ?? entryMaterialType ?? null;
+}
+
+/** Indica se ao menos uma linha da entrada exige identificação individual. */
+export function entryRequiresPatrimonyUnits(
+  items: ReadonlyArray<{ materialType?: MaterialType | null; quantity?: number }>,
+  entryMaterialType?: MaterialType | null,
+): boolean {
+  return items.some((item) =>
+    resolveEntryItemMaterialType(item.materialType, entryMaterialType) === "permanent" &&
+    Number.isSafeInteger(item.quantity) && Number(item.quantity) > 0
+  );
+}
+
 export const PATRIMONY_STATUS_VALUES = [
   "in_stock", "in_use", "maintenance", "idle", "transferred",
   "disposal_pending", "unserviceable", "disposed",
