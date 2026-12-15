@@ -443,7 +443,8 @@ export const create = mutation({
         matchSource: item.matchSource,
         matchScore: item.matchScore,
         associationType: item.associationType,
-        materialType: item.materialType ?? args.materialType,
+        // Preserve only an explicit per-line override; otherwise inherit the entry default.
+        materialType: item.materialType,
       });
     }
 
@@ -745,7 +746,8 @@ export const addItem = mutation({
       matchSource: args.matchSource,
       matchScore: args.matchScore,
       associationType: args.associationType,
-      materialType: args.materialType ?? entry.materialType,
+      // Missing override intentionally inherits entries.materialType.
+      materialType: args.materialType,
     });
 
     await ctx.db.patch(args.entryId, { updatedAt: Date.now() });
