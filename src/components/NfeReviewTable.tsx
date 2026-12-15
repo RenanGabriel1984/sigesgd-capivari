@@ -385,11 +385,11 @@ export function NfeReviewTable({
                       rows={Math.min(6, Math.max(2, review.item.serialNumbers.length))}
                       aria-label={`Números de série do item ${review.item.lineNumber ?? index + 1}`}
                       className="min-h-[64px] bg-background font-mono text-xs"
-                      value={review.item.serialNumbers.join("\\n")}
+                      value={review.item.serialNumbers.join("\n")}
                       onChange={(event) => onUpdate(index, {
                         item: {
                           ...review.item,
-                          serialNumbers: event.target.value.split(/\\r?\\n/).map((serial) => serial.trim()).filter(Boolean),
+                          serialNumbers: event.target.value.split(/\r?\n/).map((serial) => serial.trim()).filter(Boolean),
                         },
                       })}
                     />
