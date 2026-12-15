@@ -2441,9 +2441,9 @@ function itemReviewNotes(item: {
 }
 
 const DANFE_SERIAL_LABEL =
-  /(?:\\bS[ÉE]RIE\\s*\\(\\s*S\\s*\\)|\\bS[ÉE]RIES\\b|\\bN[º°O]?\\s*(?:DE\\s*)?S[ÉE]RIE\\b)\\s*[:：=]/i;
+  /(?:\bS[ÉE]RIE\s*\(\s*S\s*\)|\bS[ÉE]RIES\b|\bN[º°O]?\s*(?:DE\s*)?S[ÉE]RIE\b)\s*[:：=]/i;
 const DANFE_SERIAL_STOP =
-  /^(?:C[ÁA]LCULO\\s+DO\\s+IMPOSTO|TRANSPORTADOR|DADOS\\s+ADICIONAIS|FATURA|PROTOCOLO|RESERVADO\\s+AO\\s+FISCO)\\b/i;
+  /^(?:C[ÁA]LCULO\s+DO\s+IMPOSTO|TRANSPORTADOR|DADOS\s+ADICIONAIS|FATURA|PROTOCOLO|RESERVADO\s+AO\s+FISCO)\b/i;
 
 /** Reconhece uma nova linha de produto mesmo quando seus valores ainda não foram interpretados. */
 function startsAnotherDanfeItem(line: string): boolean {
@@ -2453,9 +2453,15 @@ function startsAnotherDanfeItem(line: string): boolean {
     parseItemTokens(tokens, { allowNoIndex: true })
   ) return true;
   return (
-    ITEM_INDEX_RE.test(tokens[0] ?? "") &&
-    ITEM_CODE_RE.test(tokens[1] ?? "") &&
-    tokens.slice(2, 7).some((token) => /[A-Za-zÀ-ÿ]{3,}/.test(token))
+    (
+      ITEM_INDEX_RE.test(tokens[0] ?? "") &&
+      ITEM_CODE_RE.test(tokens[1] ?? "") &&
+      tokens.slice(2, 7).some((token) => /[A-Za-zÀ-ÿ]{3,}/.test(token))
+    ) ||
+    (
+      ITEM_CODE_NO_INDEX_RE.test(tokens[0] ?? "") &&
+      tokens.slice(1, 5).some((token) => /[A-Za-zÀ-ÿ]{3,}/.test(token))
+    )
   );
 }
 
@@ -2466,7 +2472,7 @@ function readSerialCandidates(raw: string): string[] {
     .filter((value) =>
       value.length >= 6 &&
       value.length <= 40 &&
-      /\\d/.test(value) &&
+      /\d/.test(value) &&
       /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value)
     );
 }
