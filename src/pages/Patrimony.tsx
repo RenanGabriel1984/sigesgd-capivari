@@ -76,7 +76,7 @@ export default function PatrimonyPage() {
         asset.serialNumber, asset.manufacturer, asset.model, asset.assetType,
         asset.sourceEntry?.invoiceNumber, asset.sourceEntry?.entryNumber,
       ].filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
-      return q.split(/\\s+/).every((token) => searchable.includes(token));
+      return q.split(/\s+/).every((token) => searchable.includes(token));
     });
   }, [assets, pendingPatrimonySearch]);
 
