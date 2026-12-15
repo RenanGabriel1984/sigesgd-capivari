@@ -193,8 +193,7 @@ export function NfeDestinationDialog({
 
           {!materialType && (
             <p className="text-xs text-amber-700">
-              Escolha explicitamente entre material de consumo e material permanente. A entrada
-              não é registrada sem essa classificação.
+              Escolha o tipo padrão para as linhas que herdarem a classificação da entrada.
             </p>
           )}
         </div>
