@@ -1139,6 +1139,16 @@ export const setUnits = mutation({
       }
     }
 
+    // Números de série identificam unidades físicas e não podem se repetir
+    // dentro da mesma entrada, ainda que o tombamento oficial esteja pendente.
+    const seenSerials = new Set<string>();
+    for (const unit of args.units) {
+      const serial = (unit.serialNumber ?? "").trim().toLocaleUpperCase("pt-BR");
+      if (!serial) continue;
+      if (seenSerials.has(serial)) throw new Error(`Número de série duplicado na entrada: ${unit.serialNumber}`);
+      seenSerials.add(serial);
+    }
+
     // O número patrimonial é apenas um identificador opcional informado
     // quando já consta no documento/equipamento. A TI não atribui tombamento.
     const seen = new Set<string>();
