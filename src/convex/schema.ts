@@ -628,6 +628,8 @@ const schema = defineSchema(
       observation: v.optional(v.string()),
       // ── Identificadores originais da NF-e ──
       supplierCode: v.optional(v.string()),
+      // Números de série lidos da DANFE, preservados no rascunho até a conferência patrimonial.
+      documentSerialNumbers: v.optional(v.array(v.string())),
       ncm: v.optional(v.string()),
       cfop: v.optional(v.string()),
       ean: v.optional(v.string()),

@@ -22,6 +22,7 @@ import { MATERIAL_TYPE_LABELS, type MaterialType } from "@/lib/material-types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -225,6 +226,9 @@ export function NfeReviewTable({
             const revision = nfeItemRevision(review.item, review.originalValues);
             const original = review.originalValues;
             const mismatch = nfeItemTotalMismatch(review.item);
+            const serialNumbers = review.item.serialNumbers ?? [];
+            const duplicateSerialCount =
+              serialNumbers.length - new Set(serialNumbers.map((serial) => serial.trim().toLocaleUpperCase("pt-BR"))).size;
             return (
               <div
                 key={`${review.item.lineNumber}-${index}`}
@@ -369,6 +373,42 @@ export function NfeReviewTable({
                     {review.item.cst ? (
                       <span className="font-mono">CST {review.item.cst}</span>
                     ) : null}
+                  </div>
+                )}
+
+                {(sourceLabel === "DANFE/OCR" || serialNumbers.length > 0) && (
+                  <div className="space-y-1 rounded-md border border-blue-200 bg-blue-50/50 p-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-[11px] font-semibold text-blue-950">
+                        Números de série ({serialNumbers.length}) — um por linha
+                      </label>
+                      {serialNumbers.length > 0 && (
+                        <Badge variant="outline" className="text-[10px]">Lidos na DANFE · conferir</Badge>
+                      )}
+                    </div>
+                    <Textarea
+                      rows={Math.min(6, Math.max(2, serialNumbers.length))}
+                      aria-label={"Números de série do item " + (review.item.lineNumber ?? index + 1)}
+                      className="min-h-[64px] bg-background font-mono text-xs"
+                      placeholder="Informe um número de série por linha"
+                      value={serialNumbers.join("\n")}
+                      onChange={(event) => onUpdate(index, {
+                        item: {
+                          ...review.item,
+                          serialNumbers: event.target.value.split(/\r?\n/).map((serial) => serial.trim()).filter(Boolean),
+                        },
+                      })}
+                    />
+                    {serialNumbers.length > 0 && serialNumbers.length !== Math.round(Number(review.item.quantity) || 0) && (
+                      <p className="text-[10px] text-amber-800">
+                        A quantidade atual é {review.item.quantity}, mas há {serialNumbers.length} série(s). Corrija a lista ou a quantidade antes de avançar.
+                      </p>
+                    )}
+                    {duplicateSerialCount > 0 && (
+                      <p className="text-[10px] text-red-800">
+                        Há {duplicateSerialCount} número(s) de série repetido(s). Corrija a duplicidade antes de continuar.
+                      </p>
+                    )}
                   </div>
                 )}
 

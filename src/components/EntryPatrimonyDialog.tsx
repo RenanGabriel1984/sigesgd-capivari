@@ -6,7 +6,7 @@
  * destino escolhido é "Material permanente": sem uma unidade por quantidade,
  * `entries.confirm` recusa a entrada — o patrimônio nunca é inventado.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 
@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PatrimonyUnitsEditor } from "@/components/PatrimonyUnitsEditor";
-import { resolveEntryItemMaterialType, validateEntryUnits, type PatrimonyUnitDraft } from "@/lib/material-types";
+import { prefillPatrimonyUnitsFromSerialNumbers, resolveEntryItemMaterialType, validateEntryUnits, type PatrimonyUnitDraft } from "@/lib/material-types";
 
 export interface EntryPatrimonyDialogProps {
   open: boolean;
@@ -52,7 +52,7 @@ export function EntryPatrimonyDialog({
         _id: string;
         entryNumber: string;
         materialType?: "consumption" | "permanent";
-        items?: Array<{ _id: string; productId: string; quantity: number; materialType?: "consumption" | "permanent" }>;
+        items?: Array<{ _id: string; productId: string; quantity: number; materialType?: "consumption" | "permanent"; documentSerialNumbers?: string[] }>;
       }
     | null
     | undefined;
@@ -63,6 +63,27 @@ export function EntryPatrimonyDialog({
   const [unitsByItem, setUnitsByItem] = useState<Record<string, PatrimonyUnitDraft[]>>({});
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    setUnitsByItem({});
+  }, [entryId]);
+
+  // Séries importadas ficam no item do rascunho. Ao abrir esta etapa, cada
+  // série gera uma unidade provisória, sem atribuir número patrimonial.
+  useEffect(() => {
+    const currentEntry = entry;
+    if (!currentEntry?.items) return;
+    setUnitsByItem((previous) => {
+      const next = { ...previous };
+      for (const item of currentEntry.items ?? []) {
+        if (resolveEntryItemMaterialType(item.materialType, currentEntry.materialType) !== "permanent") continue;
+        if (Object.prototype.hasOwnProperty.call(next, item._id)) continue;
+        const units = prefillPatrimonyUnitsFromSerialNumbers(item.documentSerialNumbers);
+        if (units.length > 0) next[item._id] = units;
+      }
+      return next;
+    });
+  }, [entry?._id, entry?.items, entry?.materialType]);
+
   const items = useMemo(
     () =>
       (entry?.items ?? [])
@@ -71,11 +92,21 @@ export function EntryPatrimonyDialog({
           _id: item._id,
           productId: item.productId,
           quantity: String(item.quantity),
+          documentSerialNumbers: item.documentSerialNumbers ?? [],
         })),
     [entry?.items, entry?.materialType],
   );
 
   const validateAll = (): string | null => {
+    const seenSerials = new Set<string>();
+    for (const item of items) {
+      for (const unit of unitsByItem[item._id] ?? []) {
+        const serial = unit.serialNumber?.trim().toLocaleUpperCase("pt-BR");
+        if (!serial) continue;
+        if (seenSerials.has(serial)) return `Número de série duplicado na entrada: ${unit.serialNumber}.`;
+        seenSerials.add(serial);
+      }
+    }
     for (const item of items) {
       const units = unitsByItem[item._id] ?? [];
       const product = products.find((candidate) => candidate._id === item.productId);
@@ -161,6 +192,12 @@ export function EntryPatrimonyDialog({
             Esta entrada foi classificada como material permanente. Informe uma identificação por unidade recebida e, se já conhecido, o número patrimonial. A TI apenas registra esse dado; o tombamento oficial é responsabilidade do Departamento de Patrimônio. Nada foi somado ao estoque enquanto esta etapa não for concluída.
           </DialogDescription>
         </DialogHeader>
+
+        {items.some((item) => item.documentSerialNumbers.length > 0) && (
+          <p className="mb-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+            O OCR trouxe {items.reduce((total, item) => total + item.documentSerialNumbers.length, 0)} número(s) de série da DANFE. Eles já foram preenchidos nas unidades correspondentes; confira cada um antes de confirmar.
+          </p>
+        )}
 
         {entry === undefined ? (
           <p className="text-sm text-muted-foreground">Carregando itens do rascunho…</p>

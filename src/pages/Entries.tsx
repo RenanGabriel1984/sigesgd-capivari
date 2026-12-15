@@ -667,6 +667,7 @@ function EntriesPage() {
         quantity: item.quantity,
         unitValue: item.unitValue,
         totalValue: item.totalValue,
+        serialNumbers: item.serialNumbers,
         rawLine: item.rawLine,
         needsReview: item.needsReview,
         reviewNotes: item.reviewNotes,
@@ -2561,6 +2562,7 @@ function EntriesPage() {
         products={productOptions.map((product) => ({
           _id: product._id,
           name: product.name,
+          hasSerial: product.hasSerial,
         }))}
         locations={locationList.map((location) => ({
           _id: location._id,

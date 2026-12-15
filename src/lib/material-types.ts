@@ -82,6 +82,19 @@ export interface PatrimonyUnitDraft {
   observation?: string;
 }
 
+/** Cria uma identificação provisória por série lida na DANFE, sem inventar tombamento. */
+export function prefillPatrimonyUnitsFromSerialNumbers(
+  serialNumbers: readonly string[] | undefined,
+): PatrimonyUnitDraft[] {
+  return (serialNumbers ?? [])
+    .map((serialNumber) => serialNumber.trim())
+    .filter(Boolean)
+    .map((serialNumber) => ({
+      serialNumber,
+      patrimonyStatus: "in_stock" as const,
+    }));
+}
+
 /**
  * Valida as unidades patrimoniais de um item de entrada.
  * Retorna `null` quando válido ou uma mensagem de erro (pt-BR).

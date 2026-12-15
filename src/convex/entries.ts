@@ -303,6 +303,7 @@ export const create = mutation({
       observation: v.optional(v.string()),
       // ── Identificadores originais da NF-e ──
       supplierCode: v.optional(v.string()),
+      documentSerialNumbers: v.optional(v.array(v.string())),
       ncm: v.optional(v.string()),
       cfop: v.optional(v.string()),
       ean: v.optional(v.string()),
@@ -437,6 +438,9 @@ export const create = mutation({
         supplierLotNumber: item.supplierLotNumber || undefined,
         observation: item.observation,
         supplierCode: item.supplierCode || undefined,
+        documentSerialNumbers: item.documentSerialNumbers
+          ?.map((serial) => serial.trim())
+          .filter(Boolean),
         ncm: item.ncm || undefined,
         cfop: item.cfop || undefined,
         ean: item.ean || undefined,
@@ -1133,6 +1137,16 @@ export const setUnits = mutation({
       if (resolveEntryItemMaterialType(item.materialType, entry.materialType) !== "permanent") {
         throw new Error("Unidades patrimoniais só podem ser vinculadas a itens classificados como Material permanente.");
       }
+    }
+
+    // Números de série identificam unidades físicas e não podem se repetir
+    // dentro da mesma entrada, ainda que o tombamento oficial esteja pendente.
+    const seenSerials = new Set<string>();
+    for (const unit of args.units) {
+      const serial = (unit.serialNumber ?? "").trim().toLocaleUpperCase("pt-BR");
+      if (!serial) continue;
+      if (seenSerials.has(serial)) throw new Error(`Número de série duplicado na entrada: ${unit.serialNumber}`);
+      seenSerials.add(serial);
     }
 
     // O número patrimonial é apenas um identificador opcional informado
