@@ -70,11 +70,12 @@ export function EntryPatrimonyDialog({
   // Séries importadas ficam no item do rascunho. Ao abrir esta etapa, cada
   // série gera uma unidade provisória, sem atribuir número patrimonial.
   useEffect(() => {
-    if (!entry?.items) return;
+    const currentEntry = entry;
+    if (!currentEntry?.items) return;
     setUnitsByItem((previous) => {
       const next = { ...previous };
-      for (const item of entry.items ?? []) {
-        if (resolveEntryItemMaterialType(item.materialType, entry.materialType) !== "permanent") continue;
+      for (const item of currentEntry.items ?? []) {
+        if (resolveEntryItemMaterialType(item.materialType, currentEntry.materialType) !== "permanent") continue;
         if (Object.prototype.hasOwnProperty.call(next, item._id)) continue;
         const units = prefillPatrimonyUnitsFromSerialNumbers(item.documentSerialNumbers);
         if (units.length > 0) next[item._id] = units;
