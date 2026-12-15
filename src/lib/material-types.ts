@@ -40,7 +40,7 @@ export function entryRequiresPatrimonyUnits(
 ): boolean {
   return items.some((item) =>
     resolveEntryItemMaterialType(item.materialType, entryMaterialType) === "permanent" &&
-    Number.isSafeInteger(item.quantity) && Number(item.quantity) > 0
+    Number.isFinite(Number(item.quantity)) && Number(item.quantity) > 0
   );
 }
 
