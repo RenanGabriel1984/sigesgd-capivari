@@ -1,3 +1,5 @@
+import { resolveEntryItemMaterialType } from "../lib/material-types";
+
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requirePermission } from "./rbac";
@@ -438,8 +440,9 @@ export const listUnlinkedEntryUnits = query({
     const pending = units.filter((unit: any) => !unit.assetId);
     const rows = await Promise.all(pending.map(async (unit: any) => {
       const entry: any = await ctx.db.get(unit.entryId);
-      if (!entry || entry.status !== "confirmed" || entry.materialType !== "permanent") return null;
+      if (!entry || entry.status !== "confirmed") return null;
       const item: any = await ctx.db.get(unit.entryItemId);
+      if (resolveEntryItemMaterialType(item?.materialType, entry.materialType) !== "permanent") return null;
       const product: any = item ? await ctx.db.get(item.productId) : null;
       const location: any = unit.locationId ? await ctx.db.get(unit.locationId) : null;
       const supplier: any = entry.supplierId ? await ctx.db.get(entry.supplierId) : null;
@@ -482,8 +485,12 @@ async function createOrLinkAssetFromEntryUnit(
     const unit: any = await ctx.db.get(entryItemUnitId);
     if (!unit) throw new Error("Unidade recebida não encontrada.");
     const entry: any = await ctx.db.get(unit.entryId);
-    if (!entry || entry.status !== "confirmed" || entry.materialType !== "permanent") {
+    if (!entry || entry.status !== "confirmed") {
       throw new Error("Somente unidades de entradas confirmadas de material permanente podem ser cadastradas como equipamento.");
+    }
+    const item: any = await ctx.db.get(unit.entryItemId);
+    if (!item || resolveEntryItemMaterialType(item.materialType, entry.materialType) !== "permanent") {
+      throw new Error("Somente linhas classificadas como material permanente podem gerar equipamentos.");
     }
 
     if (unit.assetId) {
@@ -531,8 +538,7 @@ async function createOrLinkAssetFromEntryUnit(
       throw new Error("O número de série informado diverge do equipamento já cadastrado.");
     }
 
-    const item: any = await ctx.db.get(unit.entryItemId);
-    const product: any = item ? await ctx.db.get(item.productId) : null;
+    const product: any = await ctx.db.get(item.productId);
     const now = Date.now();
     const organizationId = unit.unidadeId ?? unit.departamentoId ?? unit.secretariaId;
     const manufacturer = unit.manufacturer?.trim() || product?.manufacturer || undefined;
@@ -693,7 +699,12 @@ export const assignPatrimonyNumber = mutation({
     await ctx.db.patch(asset._id, { patrimonyNumber, updatedAt: now });
     if (asset.entryItemUnitId) {
       const unit = await ctx.db.get(asset.entryItemUnitId);
-      if (unit) await ctx.db.patch(unit._id, { patrimonyNumber });
+      if (unit) await ctx.db.patch(unit._id, {
+        patrimonyNumber,
+        patrimonyRegistrationStatus: "registered",
+        patrimonyAssignedAt: now,
+        patrimonyAssignedByUserId: userId,
+      });
     }
     await ctx.db.insert("assetHistory", {
       assetId: asset._id,
