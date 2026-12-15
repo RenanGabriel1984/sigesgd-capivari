@@ -96,7 +96,7 @@ import {
   evaluateNfeAdvance,
   type NfeEntryStep,
 } from "@/lib/nfe-summary";
-import { MATERIAL_TYPE_LABELS, type MaterialType } from "@/lib/material-types";
+import { entryRequiresPatrimonyUnits, MATERIAL_TYPE_LABELS, type MaterialType } from "@/lib/material-types";
 import {
   NFE_DESTINATION_REQUIRED_MESSAGE,
   NfeDestinationError,
@@ -1157,7 +1157,10 @@ function EntriesPage() {
             materialType: item.materialType ?? effectiveMaterialType,
           })),
         },
-        requiresPatrimonyUnits: nfeItems.some((row) => (row.materialType ?? effectiveMaterialType) === "permanent"),
+        requiresPatrimonyUnits: entryRequiresPatrimonyUnits(
+          nfeItems.map((row) => ({ materialType: row.materialType, quantity: Number(row.item.quantity) })),
+          effectiveMaterialType,
+        ),
       });
 
       showImportWarnings(result.warnings);
@@ -1397,7 +1400,10 @@ function EntriesPage() {
             materialType: item.materialType || manualMaterialType,
           })),
         },
-        requiresPatrimonyUnits: items.some((item) => (item.materialType || manualMaterialType) === "permanent"),
+        requiresPatrimonyUnits: entryRequiresPatrimonyUnits(
+          items.map((item) => ({ materialType: item.materialType || undefined, quantity: Number(item.quantity) })),
+          manualMaterialType || undefined,
+        ),
       });
 
       showImportWarnings(result.warnings);
