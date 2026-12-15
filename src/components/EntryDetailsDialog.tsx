@@ -109,7 +109,7 @@ export function EntryDetailsDialog({ entryId, onClose }: {
                   <DetailField label="Número da entrada" value={entry.entryNumber} />
                   <DetailField label="Tipo de entrada" value={originLabel(entry.originType)} />
                   <DetailField
-                    label="Tipo de material"
+                    label="Tipo de material padrão"
                     value={entry.materialType
                       ? MATERIAL_TYPE_LABELS[entry.materialType as MaterialType] ?? entry.materialType
                       : "Não informado"}
