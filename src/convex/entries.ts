@@ -1255,9 +1255,17 @@ export const setUnits = mutation({
       return counts;
     }, {});
     const sourceSummary = Object.entries(sourceCounts).map(([source, count]) => `${source}: ${count}`).join(", ");
+    // A trilha registra o serial individual, a linha da NF-e e a origem da
+    // informação; isso permite reconstruir a conferência sem depender da tela.
+    const serialTrace = args.units
+      .filter((unit) => unit.serialNumber?.trim())
+      .map((unit) => {
+        const source = unit.serialNumberSource ?? "manual";
+        return `item ${unit.entryItemId}: ${unit.serialNumber!.trim()} (origem: ${source})`;
+      });
     await ctx.db.insert("auditLogs", {
       userId, action: "update", entity: "entryItemUnits", entityId: args.entryId,
-      details: `Entrada ${entry.entryNumber}: ${args.units.length} unidade(s) patrimonial(is) registrada(s). Origem dos seriais: ${sourceSummary || "não informada"}.`,
+      details: `Entrada ${entry.entryNumber}: ${args.units.length} unidade(s) patrimonial(is) registrada(s). Origem dos seriais: ${sourceSummary || "não informada"}. Seriais conferidos: ${serialTrace.join("; ") || "nenhum"}.`,
       timestamp: now,
     });
     return args.entryId;
