@@ -33,6 +33,8 @@ export const DANFE_REGIONS = [
   { key: "emitente", x: 0.03, y: 0.2, w: 0.45, h: 0.14 },
   { key: "destinatario", x: 0.52, y: 0.2, w: 0.45, h: 0.14 },
   { key: "produtos", x: 0.03, y: 0.4, w: 0.94, h: 0.3 },
+  // Recorte dedicado da tabela: evita diluir as colunas em um bloco grande da página.
+  { key: "produtosTabela", x: 0.02, y: 0.55, w: 0.96, h: 0.22 },
   { key: "totais", x: 0.6, y: 0.72, w: 0.37, h: 0.1 },
   { key: "dadosAdicionais", x: 0.03, y: 0.72, w: 0.5, h: 0.22 },
 ] as const;
