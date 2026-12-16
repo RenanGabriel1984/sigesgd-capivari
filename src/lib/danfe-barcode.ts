@@ -92,12 +92,25 @@ export function decodeCode128CFromRuns(runs: readonly number[]): string | undefi
     let foundStop = false;
 
     for (let symbols = 0; symbols < 32 && cursor + 6 <= runs.length; symbols++) {
+      // Exactly 22 Code-128-C data pairs plus one weighted checksum have been
+      // read. The following symbol must be STOP; some scanned folds damage
+      // its bars, so permit only a short terminal region and validate both
+      // checksums below before accepting the result.
+      if (dataAndChecksum.length === 23) {
+        const stop = bestCodeword(runs, cursor);
+        if (stop?.codeword === 106) {
+          const terminationBar = runs[cursor + 6];
+          foundStop =
+            terminationBar !== undefined &&
+            Math.abs(terminationBar - 2 * stop.moduleWidth) <= stop.moduleWidth * 0.85;
+        } else {
+          foundStop = runs.length - cursor <= 13;
+        }
+        break;
+      }
+
       const match = bestCodeword(runs, cursor);
       if (!match) {
-        // Some scanned DANFEs have a vertical crease across the stop symbol.
-        // Permit that single damaged terminator only after all 22 data pairs
-        // and the checksum have been read; fiscal DV validation follows below.
-        foundStop = dataAndChecksum.length === 23 && runs.length - cursor <= 13;
         break;
       }
 
