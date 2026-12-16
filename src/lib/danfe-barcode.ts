@@ -249,7 +249,9 @@ export function decodeCode128CFromCanvas(source: HTMLCanvasElement): string | un
     const threshold = otsuThreshold(image.data);
     const firstRow = Math.floor(cropHeight * 0.22);
     const lastRow = Math.floor(cropHeight * 0.78);
-    const step = Math.max(1, Math.floor(cropHeight / 48));
+    // Fold/crease artifacts vary row by row; sample every other scanline
+    // so at least one clean row can survive even when the barcode is damaged.
+    const step = 2;
 
     for (let row = firstRow; row <= lastRow; row += step) {
       const runs = runsFromScanline(image, row, threshold);
