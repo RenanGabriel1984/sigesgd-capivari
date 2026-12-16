@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseDanfeText } from "@/lib/danfe-ocr";
-import { prefillPatrimonyUnitsFromSerialNumbers } from "@/lib/material-types";
+import { prefillPatrimonyUnitsFromSerialNumbers, validateEntryUnits } from "@/lib/material-types";
 import { buildEntryDraftFromNfe, type NfeData } from "@/lib/nfe";
 
 const CPU_SERIALS = [
@@ -27,6 +27,7 @@ describe("R35 — números de série da DANFE até as unidades patrimoniais", ()
 
     expect(cpu, "linha dos computadores reconhecida").toBeDefined();
     expect(cpu?.serialNumbers).toEqual(CPU_SERIALS);
+    expect(cpu?.serialNumbersSource).toBe("danfe_ocr");
     expect(keyboard?.serialNumbers).toBeUndefined();
   });
 
@@ -59,6 +60,7 @@ describe("R35 — números de série da DANFE até as unidades patrimoniais", ()
 
     expect(units).toHaveLength(5);
     expect(units.map((unit) => unit.serialNumber)).toEqual(CPU_SERIALS);
+    expect(units.every((unit) => unit.serialNumberSource === "danfe_ocr")).toBe(true);
     expect(units.every((unit) => unit.patrimonyNumber === undefined)).toBe(true);
     expect(units.every((unit) => unit.patrimonyStatus === "in_stock")).toBe(true);
   });
@@ -78,10 +80,41 @@ describe("R35 — números de série da DANFE até as unidades patrimoniais", ()
         unitValue: 2634.98,
         totalValue: 13174.9,
         serialNumbers: CPU_SERIALS,
+        serialNumbersSource: "manual",
       }],
     };
 
     const draft = buildEntryDraftFromNfe(parsed, [{ productId: "product-cpu" }]);
     expect(draft.items[0].documentSerialNumbers).toEqual(CPU_SERIALS);
+    expect(draft.items[0].documentSerialNumbersSource).toBe("manual");
+  });
+
+  it("bloqueia duplicidade de serial na validação da unidade patrimonial", () => {
+    const error = validateEntryUnits({
+      materialType: "permanent",
+      quantity: 2,
+      units: [
+        { serialNumber: "SERIAL-ABC", serialNumberSource: "manual" },
+        { serialNumber: " serial-abc ", serialNumberSource: "scanner" },
+      ],
+      productName: "Computador",
+    });
+
+    expect(error).toContain("duplicado");
+  });
+
+  it("permite conferência assistida quando os seriais são distintos", () => {
+    const error = validateEntryUnits({
+      materialType: "permanent",
+      quantity: 2,
+      units: [
+        { serialNumber: "SERIAL-ABC", serialNumberSource: "manual" },
+        { serialNumber: "SERIAL-DEF", serialNumberSource: "spreadsheet" },
+      ],
+      productName: "Computador",
+      requireSerial: true,
+    });
+
+    expect(error).toBeNull();
   });
 });
