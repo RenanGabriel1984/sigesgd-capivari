@@ -197,7 +197,7 @@ export function EntryPatrimonyDialog({
 
         {items.some((item) => item.documentSerialNumbers.length > 0) && (
           <p className="mb-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
-            O OCR trouxe {items.reduce((total, item) => total + item.documentSerialNumbers.length, 0)} número(s) de série da DANFE. Eles já foram preenchidos nas unidades correspondentes; confira cada um antes de confirmar.
+            {items.reduce((total, item) => total + item.documentSerialNumbers.length, 0)} número(s) de série foram trazidos para esta conferência. Confira cada unidade, corrija divergências e complete as posições pendentes antes de confirmar.
           </p>
         )}
 
