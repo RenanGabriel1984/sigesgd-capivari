@@ -277,24 +277,9 @@ async function decodeDanfeBarcodeFromPages(
       const fullResult = await decodeDanfeAccessKeyBarcode(oriented);
       if (fullResult.status === "decoded") keys.add(fullResult.accessKey);
 
-      const crop = document.createElement("canvas");
-      crop.width = Math.max(1, Math.floor(oriented.width * 0.62));
-      crop.height = Math.max(1, Math.floor(oriented.height * 0.24));
-      const cropContext = crop.getContext("2d");
-      if (cropContext) {
-        cropContext.drawImage(
-          oriented,
-          Math.floor(oriented.width * 0.36),
-          Math.floor(oriented.height * 0.04),
-          crop.width,
-          crop.height,
-          0,
-          0,
-          crop.width,
-          crop.height,
-        );
-        const cropResult = await decodeDanfeAccessKeyBarcode(crop);
-        if (cropResult.status === "decoded") keys.add(cropResult.accessKey);
+      if (fullResult.status === "ambiguous") {
+        onStatus("O código de barras apresentou mais de uma chave fiscal válida; a identificação ficou pendente para conferência.");
+        return undefined;
       }
 
       if (keys.size > 1) {
