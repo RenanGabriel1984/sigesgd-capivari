@@ -267,7 +267,7 @@ export function PatrimonyUnitsEditor({
 
             {unitError && <p className="text-[11px] text-amber-700">{unitError}</p>}
 
-            {(product?.hasSerial === true || units.some((unit) => unit.serialNumber)) && (
+            {qty > 0 && (
               <div className="rounded-md border bg-muted/20 p-3 space-y-2">
                 <div className="flex items-center gap-2">
                   <ScanBarcode className="h-4 w-4" />
