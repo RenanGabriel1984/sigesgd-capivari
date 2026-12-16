@@ -111,6 +111,8 @@ export interface DanfeItem {
   ocrCodeVariants?: string[];
   /** Grafias alternativas da descrição lidas entre fontes; uso interno para deduplicar leituras OCR. */
   ocrDescriptionVariants?: string[];
+  /** true quando a linha foi preservada com campos incompletos (quantidade/unidade/valores ausentes). */
+  ocrPending?: boolean;
   /** true quando algum campo do item não foi confirmado pela leitura/aritmética. */
   needsReview?: boolean;
   /** Motivos objetivos da pendência (exibidos na conferência). */
@@ -746,6 +748,7 @@ interface ItemLine {
   unitValue: number;
   totalValue: number;
   recovered?: boolean;
+  pending?: boolean;
 }
 
 /** Unidades que são nomes de coluna — nunca a unidade de um item. */
@@ -1433,6 +1436,197 @@ function parseItemTokens(
 }
 
 /**
+ * Token residual ou ilegível de OCR: não é preço, quantidade, unidade nem
+ * coluna fiscal reconhecida, e não contém letras (ex.: "??", "...", "||").
+ */
+function isOcrResidueOrIllegible(token: string): boolean {
+  const stripped = stripEdgeResidue(token);
+  if (stripped === "") return true;
+  if (PRICE_TOKEN_RE.test(stripped)) return false;
+  if (QUANTITY_TOKEN_RE.test(stripped)) return false;
+  if (isKnownUnit(token) || isUnitToken(token)) return false;
+  if (/^\d{8}$/.test(stripped)) return false;
+  if (/^5\.\d{3}$/.test(stripped)) return false;
+  if (/^\[\d{4}\]$/.test(token)) return false;
+  if (/^[1-7]\d{3}$/.test(stripped)) return false;
+  if (!/[A-Za-zÀ-ÿ]/.test(stripped)) return true;
+  return false;
+}
+
+/** Evidência de coluna de produto: NCM, CFOP pontuado, CST ou valor monetário. */
+function hasProductRowEvidence(token: string): boolean {
+  const stripped = stripEdgeResidue(token);
+  return (
+    /^\d{8}$/.test(stripped) ||
+    /^5\.\d{3}$/.test(stripped) ||
+    /^\[\d{4}\]$/.test(token) ||
+    PRICE_TOKEN_RE.test(stripped)
+  );
+}
+
+/**
+ * Linha de produto PARCIALMENTE reconhecida pelo OCR: código e descrição
+ * legíveis, mas sem janela de valores completa e coerente. O item NUNCA é
+ * descartado nem completado por estimativa: nasce pendente com os campos não
+ * lidos zerados/vazios, para conferência manual.
+ */
+function parsePendingItemTokens(tokens: string[]): ItemLine | null {
+  if (tokens.length < 3) return null;
+  const rawLine = tokens.join(" ");
+  if (HEADER_LINE_PATTERNS.some((pattern) => pattern.test(rawLine))) return null;
+  if (SECTION_WORD_TOKEN.test(rawLine)) return null;
+  if (DANFE_SERIAL_STOP.test(rawLine)) return null;
+  if (/^\d{1,2}\/\d{1,2}\/\d{2,4}\b/.test(rawLine)) return null;
+
+  let index: number | undefined;
+  let code: string;
+  let descriptionFrom: number;
+  if (ITEM_INDEX_RE.test(tokens[0]) && ITEM_CODE_RE.test(tokens[1] ?? "")) {
+    index = Number(tokens[0]);
+    code = tokens[1];
+    descriptionFrom = 2;
+  } else if (ITEM_CODE_NO_INDEX_RE.test(tokens[0] ?? "")) {
+    code = tokens[0];
+    descriptionFrom = 1;
+  } else {
+    return null;
+  }
+
+  const tailTokens = tokens.slice(descriptionFrom);
+  if (!tailTokens.some(hasProductRowEvidence)) return null;
+
+  const priceLikeCount = tailTokens.filter((token) =>
+    PRICE_TOKEN_RE.test(stripEdgeResidue(token)),
+  ).length;
+  const hasUnitColumn = tailTokens.some(
+    (token) => isKnownUnit(token) || (isUnitToken(token) && /^[A-Za-zÀ-ÿ]{1,6}\.?$/.test(token)),
+  );
+
+  const descriptionTokensForFiscal: string[] = [];
+  for (const token of tailTokens) {
+    if (isItemColumnLabel(token)) break;
+    const stripped = stripEdgeResidue(token);
+    if (
+      hasProductRowEvidence(token) ||
+      /^\[?\d{4}\]?$/.test(stripped) ||
+      QUANTITY_TOKEN_RE.test(stripped) ||
+      /^\d{4,}$/.test(stripped)
+    ) {
+      break;
+    }
+    if (!/[A-Za-zÀ-ÿ]/.test(token)) break;
+    descriptionTokensForFiscal.push(token);
+  }
+  const descriptionTokenCount = descriptionTokensForFiscal.length;
+
+  const hasFiscalColumnEvidence = tailTokens.some((token, tokenIndex) => {
+    const stripped = stripEdgeResidue(token);
+    if (/^\d{8}$/.test(stripped)) return true;
+    if (/^5\.\d{3}$/.test(stripped)) return true;
+    if (/^\[\d{4}\]$/.test(token)) return true;
+    if (/^[1-7]\d{3}$/.test(stripped)) {
+      const firstPriceIndex = tailTokens.findIndex((candidate) =>
+        PRICE_TOKEN_RE.test(stripEdgeResidue(candidate)),
+      );
+      let unitIndex = -1;
+      const searchEnd =
+        firstPriceIndex === -1 ? tailTokens.length - 1 : firstPriceIndex - 1;
+      for (let i = searchEnd; i >= descriptionTokenCount; i--) {
+        const candidate = tailTokens[i];
+        if (
+          isKnownUnit(candidate) ||
+          (isUnitToken(candidate) && /^[A-Za-zÀ-ÿ]{1,6}\.?$/.test(candidate))
+        ) {
+          unitIndex = i;
+          break;
+        }
+      }
+      if (unitIndex !== -1 && tokenIndex >= unitIndex) return false;
+      const qtyIndex = tailTokens.findIndex(
+        (candidate, i) =>
+          i !== tokenIndex &&
+          i >= descriptionTokenCount &&
+          QUANTITY_TOKEN_RE.test(stripEdgeResidue(candidate)),
+      );
+      if (qtyIndex !== -1 && tokenIndex >= qtyIndex) return false;
+      const priceIndex = tailTokens.findIndex(
+        (candidate, i) => i >= descriptionTokenCount && PRICE_TOKEN_RE.test(stripEdgeResidue(candidate)),
+      );
+      if (priceIndex !== -1 && tokenIndex >= priceIndex) return false;
+
+      const ncmIndex = tailTokens.findIndex((candidate) =>
+        /^\d{8}$/.test(stripEdgeResidue(candidate)),
+      );
+      const cstIndex = tailTokens.findIndex((candidate) => /^\[\d{4}\]$/.test(candidate));
+      const hasNcm = ncmIndex !== -1;
+      const hasCst = cstIndex !== -1;
+      if (hasNcm || hasCst) {
+        if (hasNcm && !(tokenIndex > ncmIndex)) return false;
+        if (hasCst && !(tokenIndex < cstIndex)) return false;
+        return true;
+      }
+      if (unitIndex === -1) return false;
+      const between = tailTokens.slice(tokenIndex + 1, unitIndex);
+      if (!between.every(isOcrResidueOrIllegible)) return false;
+      return true;
+    }
+    return false;
+  });
+  if (priceLikeCount >= 2 && hasUnitColumn && !hasFiscalColumnEvidence) return null;
+
+  const descriptionTokens: string[] = [];
+  for (const token of tailTokens) {
+    if (isItemColumnLabel(token)) break;
+    const stripped = stripEdgeResidue(token);
+    if (
+      hasProductRowEvidence(token) ||
+      /^\[?\d{4}\]?$/.test(stripped) ||
+      QUANTITY_TOKEN_RE.test(stripped) ||
+      /^\d{4,}$/.test(stripped)
+    ) {
+      break;
+    }
+    if (!/[A-Za-zÀ-ÿ]/.test(token)) break;
+    descriptionTokens.push(token);
+  }
+
+  const description = descriptionTokens
+    .join(" ")
+    .replace(/[|/\\]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[-–—:;,.]+|[-–—:;,.]+$/g, "")
+    .trim();
+  if (description.length < 3) return null;
+  if (!/[A-Za-zÀ-ÿ]{3,}/.test(description)) return null;
+  if (HEADER_LINE_PATTERNS.some((pattern) => pattern.test(description))) return null;
+  if (SECTION_WORD_TOKEN.test(description)) return null;
+
+  // Preserva um total monetário efetivamente reconhecido na linha, sem
+  // inventar quantidade/unidade/preço. Se houver mais de um valor, fica com
+  // o último (coluna de total à direita).
+  let recognizedTotal = 0;
+  for (const token of tailTokens) {
+    const stripped = stripEdgeResidue(token);
+    if (PRICE_TOKEN_RE.test(stripped)) {
+      const value = parsePrice(stripped);
+      if (Number.isFinite(value) && value > 0) recognizedTotal = value;
+    }
+  }
+
+  return {
+    index,
+    code,
+    description,
+    quantity: 0,
+    unit: "",
+    unitValue: 0,
+    totalValue: recognizedTotal,
+    pending: true,
+  };
+}
+
+/**
  * Tokens de uma linha de item: "R$" e separadores colados pelo OCR nunca fazem
  * (defeito real da Rodada 21: "PC 25,0000 R$ 52,94 R$ …", com o total à
  * direita, quebrava a janela de valores e o item deixava de ser identificado).
@@ -1451,8 +1645,9 @@ function splitItemTokens(line: string): string[] {
     const stripped = stripEdgeResidue(raw);
     let token = PRICE_TOKEN_RE.test(stripped) ? stripped : raw;
     // Corrige glifos confundidos somente em tokens numéricos, nunca no código
-    // ou na descrição do produto.
-    if (/^\d[\dOoQIl!SsBbZzGgDd.,]*$/i.test(token)) {
+    // ou na descrição do produto. Tokens como "16GB"/"500GB" (especificação
+    // do produto) não podem ser normalizados como se fossem números.
+    if (/^\d[\dOoQIl!SsBbZzGgDd.,]*$/i.test(token) && !/^\d+[A-Za-z]{2,}$/i.test(token)) {
       token = normalizeDigitGlyphs(token).replace(/([0-9])D(?=[0-9])/gi, (_match, digit: string) => `${digit}0`);
     }
 
@@ -1802,6 +1997,11 @@ function cutAtNumericNoise(value: string): string {
 function candidateNameFromLine(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   let value = raw.trim().replace(/\s+/g, " ");
+  if (!value) return undefined;
+
+  // Código numérico inicial de seção (ex.: "999 - MUNICIPIO DE CAPIVARI") não
+  // faz parte da razão social — descarta o código e o separador.
+  value = value.replace(/^\d{1,6}\s*[-–—:]\s*/, "").trim();
   if (!value) return undefined;
 
   // 1) Rótulo do campo nunca faz parte do valor.
@@ -2237,28 +2437,56 @@ function extractProcessNumber(text: string): string | undefined {
 const TOTAL_VALUE_LABEL =
   /(?:VALOR|VL)\.?\s*TOTAL(?:\s+(?:(?:DA|DO|DOS|DE|DAS)\s+)?(?:NF-?E?\b|NOTA(?:\s+FISCAL)?\b|PRODUTOS?\b))?\s*\.?\s*:?\s*/i;
 
-function readMoney(raw: string | undefined): number | undefined {
-  if (!raw) return undefined;
+/**
+ * Lê um token monetário brasileiro já isolado. Aceita milhar com ponto e
+ * decimal com vírgula; aceita também o decimal com ponto quando o OCR troca a
+ * vírgula ("39.524.70") sem confundir com milhar inteiro ("39.524").
+ */
+function parseMoneyToken(token: string): number {
+  const compact = token.replace(/\s+/g, "");
+  if (!compact || !/^\d[\d.,]*$/.test(compact)) return NaN;
+  let normalized = compact;
+  if (compact.includes(",")) {
+    normalized = compact.replace(/\./g, "").replace(",", ".");
+  } else if (/^\d{1,3}(?:\.\d{3})+\.\d{2,6}$/.test(compact)) {
+    normalized = compact.replace(/\.(?=\d{2,6}$)/, ",").replace(/\./g, "").replace(",", ".");
+  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(compact)) {
+    normalized = compact.replace(/\./g, "");
+  }
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : NaN;
+}
+
+/** Todos os valores monetários positivos de um trecho, na ordem em que aparecem. */
+function readMoneyTokens(raw: string | undefined): number[] {
+  if (!raw) return [];
   const normalized = raw
     .replace(/R\$\s*/gi, " ")
     // Milhar partido pelo OCR: dígito + ponto + três dígitos separados por
     // espaço ("1. 323,50") são recolados ANTES de ler o valor — sem isso o
-    // regex casaba só as três últimas casas e o total da nota perdia o
+    // regex casava só as três últimas casas e o total da nota perdia o
     // primeiro dígito (defeito real da Rodada 21: 323,50 no lugar de 1323,50).
     // Adicionalmente, o OCR pode entregar "1, 323,50" (vírgula que separa
     // o milhar do decimal) e o valor real deve ser restaurado sem perder o
     // primeiro dígito, sem quebrar valores como "323,50".
     .replace(/(\d)\s*\.\s*(\d{3})\b/g, "$1.$2")
     .replace(/(\d)\s*,\s*(\d{3},\d{2})/g, "$1.$2");
-  const matches = [...normalized.matchAll(/\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2}/g)];
-  // Em quadros de totais, os valores vêm alinhados em sequência; o campo
-  // "Valor total ..." é a última coluna à direita. Ignorar zeros intermediários
-  // evita confundir base/ICMS/frete com o total da nota.
-  for (let index = matches.length - 1; index >= 0; index--) {
-    const value = parsePrice(matches[index][0]);
-    if (isFinite(value) && value > 0) return value;
+  const matches = [
+    ...normalized.matchAll(
+      /\d{1,3}(?:\.\d{3})+,\d{1,6}|\d{1,3}(?:\.\d{3})+\.\d{2,6}|\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+\.\d{1,6}|\d+,\d{2,6}|\d+\.\d{2,6}/g,
+    ),
+  ];
+  const values: number[] = [];
+  for (const match of matches) {
+    const value = parseMoneyToken(match[0]);
+    if (Number.isFinite(value) && value > 0) values.push(value);
   }
-  return undefined;
+  return values;
+}
+
+function readMoney(raw: string | undefined): number | undefined {
+  const values = readMoneyTokens(raw);
+  return values.length ? values[values.length - 1] : undefined;
 }
 
 /** Linha essencialmente numérica — a coluna de valores de uma tabela de totais. */
@@ -2293,46 +2521,70 @@ function collectTotalCandidates(lines: string[]): TotalCandidate[] {
 
     const label = match[0];
     const priority = /NOTA|NF/i.test(label) ? 2 : /PRODUTOS/i.test(label) ? 1 : 0;
+    // Base de cálculo de PIS/COFINS/ICMS nunca é o total da nota.
+    const beforeLabel = line.slice(0, match.index ?? 0);
+    if (
+      /BASE\s+DE\s+C[ÁA]LCULO|PIS|COFINS|ICMS\s+SUBSTITUI/i.test(`${beforeLabel} ${label}`) &&
+      priority !== 2
+    ) {
+      continue;
+    }
 
     const rest = line.slice((match.index ?? 0) + match[0].length);
-    const sameLine = readMoney(rest);
-    if (sameLine !== undefined && sameLine > 0) {
-      candidates.push({ value: sameLine, index: i, source: "rótulo do total (mesma linha)", priority });
+    const sameLineValues = readMoneyTokens(rest);
+    if (sameLineValues.length > 0) {
+      sameLineValues.forEach((value, tokenIndex) => {
+        candidates.push({
+          value,
+          index: i,
+          source:
+            sameLineValues.length > 1
+              ? `rótulo do total (mesma linha, valor ${tokenIndex + 1} de ${sameLineValues.length})`
+              : "rótulo do total (mesma linha)",
+          priority,
+        });
+      });
       continue;
     }
 
     // Coluna de valores: o OCR costuma despejar os rótulos de todos os quadros
     // e SÓ DEPOIS os números. Pulamos as linhas de rótulo (com letras) e
     // aceitamos as linhas que são apenas valor — sem atravessar outra seção.
-      for (let step = 1; step <= 6; step++) {
+    for (let step = 1; step <= 6; step++) {
       const next = lines[i + step];
       if (next === undefined) break;
       if (SECTION_PATTERNS.some(({ re }) => re.test(next))) break;
       if (/(?:DADOS\s+ADICIONAIS|CONTROLE\s+DO\s+FISCO|OBSERVA[ÇC][ÕO]ES|TRANSPORTADOR)/i.test(next)) break;
       if (!isValueOnlyLine(next)) continue;
-      const value = readMoney(next);
-      if (value !== undefined && value > 0) {
-        // Valor partido em DUAS linhas: "1." ficou na linha do rótulo e
-        // "323,50" na coluna — junta antes de aceitar o valor truncado.
-        const tail = rest.trim();
-        const joined = /\d[\d.,]*$/.test(tail) ? readMoney(`${tail} ${next}`) : undefined;
-        candidates.push(
-          joined !== undefined && joined > value
-            ? {
-                value: joined,
-                index: i + step,
-                source: `coluna de valores ${step} linha(s) abaixo do rótulo — milhar reconstruído`,
-                priority,
-              }
-            : {
-                value,
-                index: i + step,
-                source: `coluna de valores ${step} linha(s) abaixo do rótulo do total`,
-                priority,
-              },
-        );
-        break;
+      const values = readMoneyTokens(next);
+      if (values.length === 0) continue;
+      // Valor partido em DUAS linhas: "1." ficou na linha do rótulo e
+      // "323,50" na coluna — junta antes de aceitar o valor truncado.
+      const tail = rest.trim();
+      const joinedValues = /\d[\d.,]*$/.test(tail) ? readMoneyTokens(`${tail} ${next}`) : [];
+      const largestJoined = joinedValues.length ? Math.max(...joinedValues) : undefined;
+      const largestSingle = Math.max(...values);
+      if (largestJoined !== undefined && largestJoined > largestSingle) {
+        candidates.push({
+          value: largestJoined,
+          index: i + step,
+          source: `coluna de valores ${step} linha(s) abaixo do rótulo — milhar reconstruído`,
+          priority,
+        });
+      } else {
+        values.forEach((value, tokenIndex) => {
+          candidates.push({
+            value,
+            index: i + step,
+            source:
+              values.length > 1
+                ? `coluna de valores ${step} linha(s) abaixo do rótulo do total (valor ${tokenIndex + 1} de ${values.length})`
+                : `coluna de valores ${step} linha(s) abaixo do rótulo do total`,
+            priority,
+          });
+        });
       }
+      break;
     }
   }
 
@@ -2352,11 +2604,36 @@ function extractProductsTotalValue(lines: string[]): number | undefined {
   return candidates[0].value;
 }
 
+/** Procura, após as linhas de item, um valor isolado que confira com a soma dos itens. */
+function findUnlabeledValueMatchingItemsSum(
+  lines: string[],
+  items: DanfeItem[],
+  itemsSum: number,
+): number | undefined {
+  if (!(itemsSum > 0)) return undefined;
+  const lastItemLine = Math.max(0, ...items.map((item) => (item.lineNumber ?? 1) - 1));
+  const matchedValues: number[] = [];
+  for (let i = lastItemLine; i < lines.length; i++) {
+    if (!isValueOnlyLine(lines[i])) continue;
+    for (const value of readMoneyTokens(lines[i])) {
+      if (Math.abs(value - itemsSum) < 0.011) matchedValues.push(value);
+    }
+  }
+  const distinct = new Set(matchedValues.map((value) => roundCents(value)));
+  return matchedValues.length > 0 && distinct.size === 1 ? itemsSum : undefined;
+}
+
 function extractTotalValue(
   lines: string[],
   items: DanfeItem[],
 ): { value?: number; source?: string } {
   const candidates = collectTotalCandidates(lines);
+  const itemsSum = items.reduce(
+    (sum, item) =>
+      sum + (Number.isFinite(item.totalValue) && item.totalValue > 0 ? item.totalValue : 0),
+    0,
+  );
+
   if (candidates.length === 0) {
     // Evidência SEM rótulo (relatório real da Rodada 20): o rótulo "VALOR
     // TOTAL DA NOTA" não foi lido pelo OCR, mas o documento tem uma linha
@@ -2364,34 +2641,16 @@ function extractTotalValue(
     // situação sem rótulo aceita — com registro de origem pendente de
     // conferência visual. Sem itens, ou com valores divergentes, o campo
     // permanece pendente: nada é inventado.
-    const itemsSum = items.reduce(
-      (sum, item) => sum + (Number.isFinite(item.totalValue) ? item.totalValue : 0),
-      0,
-    );
-    if (itemsSum > 0) {
-      const lastItemLine = Math.max(0, ...items.map((item) => (item.lineNumber ?? 1) - 1));
-      const matchedValues: number[] = [];
-      for (let i = lastItemLine; i < lines.length; i++) {
-        if (!isValueOnlyLine(lines[i])) continue;
-        const value = readMoney(lines[i]);
-        if (value !== undefined && Math.abs(value - itemsSum) < 0.011) matchedValues.push(value);
-      }
-      const distinct = new Set(matchedValues);
-      if (matchedValues.length > 0 && distinct.size === 1) {
-        return {
-          value: itemsSum,
-          source:
-            "linha de valores sem rótulo do total — confere com a soma dos itens (confirme visualmente)",
-        };
-      }
+    const matched = findUnlabeledValueMatchingItemsSum(lines, items, itemsSum);
+    if (matched !== undefined) {
+      return {
+        value: matched,
+        source:
+          "linha de valores sem rótulo do total — confere com a soma dos itens (confirme visualmente)",
+      };
     }
     return {};
   }
-
-  const itemsSum = items.reduce(
-    (sum, item) => sum + (Number.isFinite(item.totalValue) ? item.totalValue : 0),
-    0,
-  );
 
   // O rótulo "VALOR TOTAL DA NOTA/NF-e" é o total AUTORITATIVO do documento:
   // ele nunca é substituído pelo subtotal de PRODUTOS por bater com a soma dos
@@ -2403,15 +2662,37 @@ function extractTotalValue(
     const bySum = itemsSum > 0
       ? top.find((candidate) => Math.abs(candidate.value - itemsSum) < 0.011)
       : undefined;
-    const chosen = bySum ?? top[0];
+    const chosen = bySum ?? top[top.length - 1];
+    // Total muitas vezes menor que a soma dos itens (ex.: "39,52" quando os
+    // itens somam ~R$ 39,5 mil) é valor truncado/coluna errada: não pode ser
+    // aceito silenciosamente. Procura a grandeza correta em evidência de valor
+    // e, sem ela, deixa o total pendente.
+    if (itemsSum > 0 && !bySum && chosen.value < itemsSum * 0.1) {
+      const matched = findUnlabeledValueMatchingItemsSum(lines, items, itemsSum);
+      if (matched !== undefined) {
+        return {
+          value: matched,
+          source:
+            "valor de total divergente/truncado descartado; prevalece o valor que confere com a soma dos itens",
+        };
+      }
+      return {
+        source: `Candidato de total (${chosen.value.toFixed(2)}) descartado: diverge da soma dos itens (${itemsSum.toFixed(2)}) — total pendente de conferência.`,
+      };
+    }
     return {
       value: chosen.value,
       source: bySum ? `${chosen.source} — confere com a soma dos itens` : chosen.source,
     };
   }
 
+  // Sem evidência de total da nota, o subtotal de PRODUTOS (prioridade 1) não
+  // pode ser promovido a totalValue: são campos distintos da DANFE.
+  const nonSubtotal = candidates.filter((candidate) => candidate.priority !== 1);
+  if (nonSubtotal.length === 0) return {};
+
   if (itemsSum > 0) {
-    const match = candidates.find((candidate) => Math.abs(candidate.value - itemsSum) < 0.011);
+    const match = nonSubtotal.find((candidate) => Math.abs(candidate.value - itemsSum) < 0.011);
     if (match) {
       return {
         value: match.value,
@@ -2420,7 +2701,7 @@ function extractTotalValue(
     }
   }
 
-  return { value: candidates[0].value, source: candidates[0].source };
+  return { value: nonSubtotal[0].value, source: nonSubtotal[0].source };
 }
 
 /**
@@ -2452,20 +2733,49 @@ function itemReviewNotes(item: {
       notes.push("quantidade × valor unitário não confere com o total do item");
     }
   }
+  if (!(item.unitValue > 0)) notes.push("valor unitário não identificado pelo OCR");
+  if (!(item.totalValue > 0)) notes.push("valor total do item não identificado pelo OCR");
   return notes;
 }
 
 const DANFE_SERIAL_LABEL =
   /(?:\bS[ÉE]RIE\s*\(\s*S\s*\)|\bS[ÉE]RIES\b|\bN[º°O]?\s*(?:DE\s*)?S[ÉE]RIE\b)\s*[:：=]/i;
 const DANFE_SERIAL_STOP =
-  /^(?:C[ÁA]LCULO\s+DO\s+IMPOSTO|TRANSPORTADOR|DADOS\s+ADICIONAIS|FATURA|PROTOCOLO|RESERVADO\s+AO\s+FISCO)\b/i;
+  /^(?:C[ÁA]LCULO\s+DO\s+IMPOSTO|TRANSPORTADOR|DADOS\s+ADICIONAIS|FATURA|PROTOCOLO|RESERVADO\s+AO\s+FISCO|VALOR\s+TOTAL|BASE\s+DE\s+C[ÁA]LCULO|ICMS\s+SUBSTITUI[ÇC][ÃA]O|OBSERVA[ÇC][ÕO]ES|EDI?TAL\b|PROCESSO\b|DPI\b)/i;
+
+/** Linha que só contém números de série/pontuação (continuação do bloco de séries). */
+function isSerialOnlyContinuation(line: string): boolean {
+  if (DANFE_SERIAL_LABEL.test(line)) return false;
+  const normalized = line.replace(/[–—−]/g, "-");
+  const tokens = normalized
+    .split(/[\s,;]+/)
+    .map((token) => token.replace(/^[-._/]+|[-._/]+$/g, ""))
+    .filter(Boolean);
+  if (tokens.length === 0) return false;
+  let serialCount = 0;
+  for (const token of tokens) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(token)) return false;
+    const parts = token.split(/-+/).filter(Boolean);
+    const candidates = parts.length > 1 && parts.every((part) => part.length >= 6 && /\d/.test(part)) ? parts : [token];
+    for (const part of candidates) {
+      if (part.length < 6 || part.length > 40) return false;
+      if (!/\d/.test(part)) return false;
+    }
+    serialCount += candidates.length;
+  }
+  return serialCount > 0;
+}
 
 /** Reconhece uma nova linha de produto mesmo quando seus valores ainda não foram interpretados. */
 function startsAnotherDanfeItem(line: string): boolean {
+  // Continuação do bloco de séries ("1051265483091 - 1051265483092 -") não é
+  // item: o bloco precisa continuar atravessando as quebras de linha.
+  if (isSerialOnlyContinuation(line)) return false;
   const tokens = splitItemTokens(line);
   if (
     parseItemTokens(tokens) ||
-    parseItemTokens(tokens, { allowNoIndex: true })
+    parseItemTokens(tokens, { allowNoIndex: true }) ||
+    parsePendingItemTokens(tokens)
   ) return true;
   return (
     (
@@ -2480,16 +2790,38 @@ function startsAnotherDanfeItem(line: string): boolean {
   );
 }
 
+/**
+ * Lê os candidatos a número de série de um trecho do bloco SERIE(s). Aceita
+ * quebras de linha e hífens como separadores (inclusive colados entre séries),
+ * sem juntar duas séries em um único candidato nem capturar NCM/valores.
+ */
 function readSerialCandidates(raw: string): string[] {
-  const matches = raw.match(/[A-Za-z0-9][A-Za-z0-9._/-]{5,39}/g) ?? [];
-  return matches
-    .map((value) => value.replace(/[._/-]+$/g, ""))
-    .filter((value) =>
-      value.length >= 6 &&
-      value.length <= 40 &&
-      /\d/.test(value) &&
-      /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value)
-    );
+  const normalized = raw.replace(/[–—−]/g, "-");
+  const roughTokens = normalized.match(/[A-Za-z0-9][A-Za-z0-9._/-]*/g) ?? [];
+  const out: string[] = [];
+  const accept = (value: string) => {
+    const cleaned = value.replace(/^[-._/]+|[-._/]+$/g, "");
+    if (cleaned.length < 6 || cleaned.length > 40) return;
+    if (!/\d/.test(cleaned)) return;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(cleaned)) return;
+    // NCM isolado de 8 dígitos não é número de série de equipamento.
+    if (/^\d{8}$/.test(cleaned)) return;
+    // Valores monetários colados ("39.524,70") não entram no bloco de séries.
+    if (/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(cleaned)) return;
+    out.push(cleaned);
+  };
+
+  for (const rawToken of roughTokens) {
+    const token = rawToken.replace(/^[-._/]+|[-._/]+$/g, "");
+    if (!token) continue;
+    const parts = token.split(/-+/).filter(Boolean);
+    if (parts.length > 1 && parts.every((part) => part.length >= 6 && /\d/.test(part))) {
+      parts.forEach(accept);
+    } else {
+      accept(token);
+    }
+  }
+  return out;
 }
 
 /**
@@ -2517,6 +2849,15 @@ function extractItemSerialNumbers(
       readingSerials = true;
       serialText = line.slice((label.index ?? 0) + label[0].length);
     } else if (readingSerials) {
+      // Continuação do bloco: precisa parecer lista de séries; texto de
+      // observação (processo/edital/DPI/CNPJ/valores) encerra a leitura.
+      const upper = line.toUpperCase();
+      if (
+        /\b(?:PROCESSO|EDITAL|DPI|CNPJ|CPF|VALOR|TOTAL|BASE|ICMS|PIS|COFINS|OBSERVA)/.test(upper) ||
+        (!isSerialOnlyContinuation(line) && /[A-Za-zÀ-ÿ]{4,}/.test(line) && !/^[A-Za-z0-9._/-]+$/.test(line))
+      ) {
+        break;
+      }
       serialText = line;
     } else {
       continue;
@@ -2540,15 +2881,35 @@ function extractItemSerialNumbers(
   return { serialNumbers, duplicateCount };
 }
 
-function attachItemSerialNumbers(
-  items: DanfeItem[],
+function attachItemSerialNumbers<T extends DanfeItem & { ocrLineIndexes?: number[] }>(
+  items: T[],
   lines: readonly string[],
-): DanfeItem[] {
+): T[] {
   return items.map((item, index) => {
     const start = Math.max(0, (item.lineNumber ?? 1) - 1);
     const nextItemLine = items[index + 1]?.lineNumber;
     const endExclusive = nextItemLine ? Math.max(start + 1, nextItemLine - 1) : lines.length;
-    const { serialNumbers, duplicateCount } = extractItemSerialNumbers(lines, start, endExclusive);
+
+    const occurrenceIndexes = [...new Set([start, ...(item.ocrLineIndexes ?? [])])].sort(
+      (a, b) => a - b,
+    );
+    const serialNumbers: string[] = [];
+    const seen = new Set<string>();
+    let duplicateCount = 0;
+    for (const lineIndex of occurrenceIndexes) {
+      const limit = lineIndex === start ? endExclusive : lines.length;
+      const read = extractItemSerialNumbers(lines, lineIndex, limit);
+      for (const serial of read.serialNumbers) {
+        const key = serial.toLocaleUpperCase("pt-BR");
+        if (seen.has(key)) {
+          duplicateCount++;
+          continue;
+        }
+        seen.add(key);
+        serialNumbers.push(serial);
+      }
+      duplicateCount += read.duplicateCount;
+    }
     if (serialNumbers.length === 0) return item;
 
     const reviewNotes = [...(item.reviewNotes ?? [])];
@@ -2580,7 +2941,10 @@ function extractItems(lines: string[], lineSources?: readonly string[]): DanfeIt
   for (let position = 0; position < lines.length; position++) {
     const line = lines[position];
     const tokens = splitItemTokens(line);
-    let parsed = parseItemTokens(tokens) ?? parseItemTokens(tokens, { allowNoIndex: true });
+    let parsed =
+      parseItemTokens(tokens) ??
+      parseItemTokens(tokens, { allowNoIndex: true }) ??
+      parsePendingItemTokens(tokens);
     let consumedNext = false;
 
     const startsLikeItem =
@@ -2635,6 +2999,7 @@ function extractItems(lines: string[], lineSources?: readonly string[]): DanfeIt
       totalValue: parsed.totalValue,
       source,
       rawLine: line.trim().replace(/\s+/g, " "),
+      ...(parsed.pending ? { ocrPending: true } : {}),
       ...(notes.length ? { needsReview: true, reviewNotes: notes } : {}),
     });
     if (consumedNext) position++;
@@ -2698,8 +3063,8 @@ function mergeTruncatedItems<T extends DanfeItem & { source?: string }>(
         (!sourcesKnown || candidate.source !== item.source) &&
         candidate.code !== item.code &&
         (candidate.code.endsWith(item.code) || item.code.endsWith(candidate.code)) &&
-        candidate.quantity === item.quantity &&
-        Math.abs(candidate.unitValue - item.unitValue) < 0.011 &&
+        (candidate.quantity === item.quantity || candidate.quantity === 0 || item.quantity === 0) &&
+        (Math.abs(candidate.unitValue - item.unitValue) < 0.011 || candidate.unitValue === 0 || item.unitValue === 0) &&
         Math.abs(candidate.totalValue - item.totalValue) < 0.011 &&
         normalizeDescriptionForMerge(candidate.description) ===
           normalizeDescriptionForMerge(item.description),
