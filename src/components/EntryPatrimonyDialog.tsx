@@ -52,7 +52,7 @@ export function EntryPatrimonyDialog({
         _id: string;
         entryNumber: string;
         materialType?: "consumption" | "permanent";
-        items?: Array<{ _id: string; productId: string; quantity: number; materialType?: "consumption" | "permanent"; documentSerialNumbers?: string[] }>;
+        items?: Array<{ _id: string; productId: string; quantity: number; materialType?: "consumption" | "permanent"; documentSerialNumbers?: string[]; documentSerialNumbersSource?: "danfe_ocr" | "manual" }>;
       }
     | null
     | undefined;
@@ -77,7 +77,7 @@ export function EntryPatrimonyDialog({
       for (const item of currentEntry.items ?? []) {
         if (resolveEntryItemMaterialType(item.materialType, currentEntry.materialType) !== "permanent") continue;
         if (Object.prototype.hasOwnProperty.call(next, item._id)) continue;
-        const units = prefillPatrimonyUnitsFromSerialNumbers(item.documentSerialNumbers);
+        const units = prefillPatrimonyUnitsFromSerialNumbers(item.documentSerialNumbers, item.documentSerialNumbersSource ?? "danfe_ocr");
         if (units.length > 0) next[item._id] = units;
       }
       return next;
@@ -93,6 +93,7 @@ export function EntryPatrimonyDialog({
           productId: item.productId,
           quantity: String(item.quantity),
           documentSerialNumbers: item.documentSerialNumbers ?? [],
+          documentSerialNumbersSource: item.documentSerialNumbersSource ?? "danfe_ocr",
         })),
     [entry?.items, entry?.materialType],
   );
@@ -128,6 +129,7 @@ export function EntryPatrimonyDialog({
         entryItemId: item._id as never,
         patrimonyNumber: unit.patrimonyNumber?.trim() || undefined,
         serialNumber: unit.serialNumber || undefined,
+        serialNumberSource: unit.serialNumber?.trim() ? unit.serialNumberSource ?? "manual" : undefined,
         manufacturer: unit.manufacturer || undefined,
         model: unit.model || undefined,
         acquisitionDate: unit.acquisitionDate || undefined,
