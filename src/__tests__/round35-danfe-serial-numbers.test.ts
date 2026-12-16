@@ -65,6 +65,21 @@ describe("R35 — números de série da DANFE até as unidades patrimoniais", ()
     expect(units.every((unit) => unit.patrimonyStatus === "in_stock")).toBe(true);
   });
 
+  it("prepara uma posição vazia por unidade quando o OCR encontra menos séries que a quantidade", () => {
+    const units = prefillPatrimonyUnitsFromSerialNumbers(
+      ["SERIAL-001", "SERIAL-002"],
+      "danfe_ocr",
+      4,
+    );
+
+    expect(units).toHaveLength(4);
+    expect(units.map((unit) => unit.serialNumber)).toEqual([
+      "SERIAL-001", "SERIAL-002", "", "",
+    ]);
+    expect(units[2].serialNumberSource).toBeUndefined();
+    expect(units[3].serialNumberSource).toBeUndefined();
+  });
+
   it("preserva as séries revisadas ao montar o rascunho da entrada", () => {
     const parsed: NfeData = {
       accessKey: "35261132084616000184550010000159411485208061",
