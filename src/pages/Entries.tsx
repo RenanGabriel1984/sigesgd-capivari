@@ -668,6 +668,7 @@ function EntriesPage() {
         unitValue: item.unitValue,
         totalValue: item.totalValue,
         serialNumbers: item.serialNumbers,
+        serialNumbersSource: item.serialNumbersSource,
         rawLine: item.rawLine,
         needsReview: item.needsReview,
         reviewNotes: item.reviewNotes,
