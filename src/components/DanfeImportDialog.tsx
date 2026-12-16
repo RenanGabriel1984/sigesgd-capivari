@@ -312,7 +312,7 @@ const OCR_ASSETS_BASE = (
 
 type DanfeOcrWorker = {
   recognize(image: HTMLCanvasElement): Promise<{ data?: { text?: string } }>;
-  setParameters?: (parameters: Record<string, string>) => Promise<unknown>;
+  setParameters?: (parameters: any) => Promise<unknown>;
   terminate(): Promise<unknown>;
 };
 
