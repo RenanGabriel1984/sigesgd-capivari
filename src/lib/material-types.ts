@@ -61,7 +61,11 @@ export const PATRIMONY_STATUS_LABELS: Record<PatrimonyStatus, string> = {
   disposed: "Baixado",
 };
 
+export type SerialNumberSource = "danfe_ocr" | "manual" | "scanner" | "spreadsheet";
+
 export interface PatrimonyUnitDraft {
+  /** Origem do número de série, preservada para auditoria por unidade. */
+  serialNumberSource?: SerialNumberSource;
   patrimonyNumber?: string;
   serialNumber?: string;
   manufacturer?: string;
@@ -85,12 +89,14 @@ export interface PatrimonyUnitDraft {
 /** Cria uma identificação provisória por série lida na DANFE, sem inventar tombamento. */
 export function prefillPatrimonyUnitsFromSerialNumbers(
   serialNumbers: readonly string[] | undefined,
+  source: "danfe_ocr" | "manual" = "danfe_ocr",
 ): PatrimonyUnitDraft[] {
   return (serialNumbers ?? [])
     .map((serialNumber) => serialNumber.trim())
     .filter(Boolean)
     .map((serialNumber) => ({
       serialNumber,
+      serialNumberSource: source,
       patrimonyStatus: "in_stock" as const,
     }));
 }
@@ -135,6 +141,16 @@ export function validateEntryUnits(input: {
       `Material permanente${label}: informe uma identificação provisória por unidade recebida. ` +
       `Recebido: ${input.quantity}, unidades registradas: ${units.length}.`
     );
+  }
+
+  const seenSerials = new Set<string>();
+  for (const unit of units) {
+    const serial = unit.serialNumber?.trim().toLocaleUpperCase("pt-BR");
+    if (!serial) continue;
+    if (seenSerials.has(serial)) {
+      return `Material permanente${label}: o número de série ${unit.serialNumber} está duplicado.`;
+    }
+    seenSerials.add(serial);
   }
 
   if (input.requireSerial) {
