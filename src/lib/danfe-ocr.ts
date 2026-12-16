@@ -2309,9 +2309,14 @@ function findHeaderEmissionDate(
 
   const skipContext = (index: number): boolean => {
     const before = region.slice(Math.max(0, index - 26), index);
-    return /(?:SA[ÍI]DA|ENTRADA|PROTOCOLO|S[ÁA]F[EÉ]RA|CI[ÃA]O|(?:VENC|VALID|NASC)[A-ZÇÃ]*)\s*:?\s*$/i.test(
-      before,
-    );
+    if (/(?:SA[ÍI]DA|ENTRADA|PROTOCOLO|S[ÁA]F[EÉ]RA|CI[ÃA]O|(?:VENC|VALID|NASC)[A-ZÇÃ]*)\s*:?\s*$/i.test(before)) {
+      return true;
+    }
+    // Protocolo de autorização, isoladamente, não substitui a data de emissão.
+    const lineStart = region.lastIndexOf("\n", index) + 1;
+    const line = region.slice(lineStart, region.indexOf("\n", index) === -1 ? region.length : region.indexOf("\n", index));
+    if (/PROTOCOLO/i.test(line)) return true;
+    return false;
   };
 
   const accept = (day: number, month: number, year: number): string | undefined => {
@@ -2343,7 +2348,10 @@ function findHeaderEmissionDate(
     } else if (rawYear.length === 2) {
       year = 2000 + Number(rawYear);
     } else {
-      completeYear = false; // ano truncado pelo OCR ("28/09/2")
+      // Ano truncado pelo OCR ("28/09/2"): não promover automaticamente a uma
+      // data completa; manter pendente para conferência manual.
+      dateRe.lastIndex = m.index + 1;
+      continue;
     }
     const value = accept(day, month, year);
     if (!value || skipContext(m.index)) {
@@ -2741,7 +2749,7 @@ function itemReviewNotes(item: {
 const DANFE_SERIAL_LABEL =
   /(?:\bS[ÉE]RIE\s*\(\s*S\s*\)|\bS[ÉE]RIES\b|\bN[º°O]?\s*(?:DE\s*)?S[ÉE]RIE\b)\s*[:：=]/i;
 const DANFE_SERIAL_STOP =
-  /^(?:C[ÁA]LCULO\s+DO\s+IMPOSTO|TRANSPORTADOR|DADOS\s+ADICIONAIS|FATURA|PROTOCOLO|RESERVADO\s+AO\s+FISCO|VALOR\s+TOTAL|BASE\s+DE\s+C[ÁA]LCULO|ICMS\s+SUBSTITUI[ÇC][ÃA]O|OBSERVA[ÇC][ÕO]ES|EDI?TAL\b|PROCESSO\b|DPI\b)/i;
+  /^(?:C[ÁA]LCULO\s+DO\s+IMPOSTO|TRANSPORTADOR|DADOS\s+ADICIONAIS|FATURA|PROTOCOLO|RESERVADO\s+AO\s+FISCO|VALOR\s+TOTAL|BASE\s+DE\s+C[ÁA]LCULO|ICMS\s+SUBSTITUI[ÇC][ÃA]O|OBSERVA[ÇC][ÕO]ES|EDI?TAL\b|PREG[AÃ]O\b|PROCESSO\b|EMPENHO\b|\bAF\b|DPI\b)/i;
 
 /** Linha que só contém números de série/pontuação (continuação do bloco de séries). */
 function isSerialOnlyContinuation(line: string): boolean {
@@ -2759,7 +2767,7 @@ function isSerialOnlyContinuation(line: string): boolean {
     const candidates = parts.length > 1 && parts.every((part) => part.length >= 6 && /\d/.test(part)) ? parts : [token];
     for (const part of candidates) {
       if (part.length < 6 || part.length > 40) return false;
-      if (!/\d/.test(part)) return false;
+      if (!/^\d+$/.test(part)) return false;
     }
     serialCount += candidates.length;
   }
@@ -2803,6 +2811,9 @@ function readSerialCandidates(raw: string): string[] {
     const cleaned = value.replace(/^[-._/]+|[-._/]+$/g, "");
     if (cleaned.length < 6 || cleaned.length > 40) return;
     if (!/\d/.test(cleaned)) return;
+    // Número de série de equipamento neste fluxo é numérico. Descarta tokens
+    // mistos como "1200DPI" e rótulos alfanuméricos (edital, pregão, AF…).
+    if (!/^\d+$/.test(cleaned)) return;
     if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(cleaned)) return;
     // NCM isolado de 8 dígitos não é número de série de equipamento.
     if (/^\d{8}$/.test(cleaned)) return;
