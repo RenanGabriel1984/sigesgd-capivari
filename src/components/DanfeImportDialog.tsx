@@ -301,14 +301,16 @@ async function decodeDanfeBarcodeFromPages(
         onStatus("Foram encontradas chaves de acesso diferentes no documento; confira a nota antes de avançar.");
         return undefined;
       }
-      if (keys.size === 1) {
-        const [key] = [...keys];
-        onStatus(`Código de barras da chave de acesso validado na página ${pageIndex + 1}.`);
-        return key;
-      }
     }
   }
 
+  if (keys.size === 1) {
+    const [key] = [...keys];
+    onStatus("Código de barras da chave de acesso validado. As outras páginas e orientações não apresentaram outra chave válida.");
+    return key;
+  }
+
+  onStatus("Código de barras não decodificado; o OCR continua como alternativa para a chave de acesso.");
   return undefined;
 }
 
