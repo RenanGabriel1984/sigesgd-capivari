@@ -630,6 +630,7 @@ const schema = defineSchema(
       supplierCode: v.optional(v.string()),
       // Números de série lidos da DANFE, preservados no rascunho até a conferência patrimonial.
       documentSerialNumbers: v.optional(v.array(v.string())),
+      documentSerialNumbersSource: v.optional(v.union(v.literal("danfe_ocr"), v.literal("manual"))),
       ncm: v.optional(v.string()),
       cfop: v.optional(v.string()),
       ean: v.optional(v.string()),
@@ -801,6 +802,7 @@ const schema = defineSchema(
       patrimonyAssignedByUserId: v.optional(v.id("users")),
       assetId: v.optional(v.id("assets")),
       serialNumber: v.optional(v.string()),
+      serialNumberSource: v.optional(v.union(v.literal("danfe_ocr"), v.literal("manual"), v.literal("scanner"), v.literal("spreadsheet"))),
       manufacturer: v.optional(v.string()),
       model: v.optional(v.string()),
       acquisitionDate: v.optional(v.string()),
@@ -821,6 +823,7 @@ const schema = defineSchema(
     }).index("by_entry", ["entryId"])
       .index("by_entryItem", ["entryItemId"])
       .index("by_product", ["productId"])
+      .index("by_serial", ["serialNumber"])
       .index("by_asset", ["assetId"])
       .index("by_registration_status", ["patrimonyRegistrationStatus"]),
 
