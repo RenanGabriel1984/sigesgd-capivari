@@ -316,6 +316,6 @@ it("§10 — dropdown do fornecedor exibe razão social + CNPJ organizados", () 
     expect(DIALOG).toContain("Valor total da NF");
     expect(DIALOG).toContain("Chave de acesso");
     expect(DIALOG).toContain("Documento original");
-    expect(DIALOG).toContain("Conferir na Entrada");
+    expect(DIALOG).toContain("Avançar para a entrada");
   });
 });

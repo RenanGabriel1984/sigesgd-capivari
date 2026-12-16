@@ -346,7 +346,7 @@ describe("R19 §5 — diálogo e revisão humana (sem mutation)", () => {
     expect(DIALOG).toContain("Pendente de conferência manual:");
     expect(DIALOG).toContain("danfeFieldNotes(parsed)");
     expect(DIALOG).toContain("danfeFieldWarnings(parsed)");
-    expect(DIALOG).toContain("Conferir na Entrada");
+    expect(DIALOG).toContain("Avançar para a entrada");
     expect(DIALOG).toContain("Data de emissão");
   });
 

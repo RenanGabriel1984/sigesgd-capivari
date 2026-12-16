@@ -383,7 +383,7 @@ describe("Entrada de Material (garantias estáticas)", () => {
 
   it("conferência humana obrigatória: o OCR só entrega dados à tela de revisão", () => {
     expect(DIALOG).toContain("onImport({ ...parsed, supplierId: selectedSupplierId || undefined })");
-    expect(DIALOG).toContain("Conferir na Entrada");
+    expect(DIALOG).toContain("Avançar para a entrada");
     // o diálogo de OCR NÃO tem mutation alguma — muito menos de entradas/estoque
     expect(DIALOG).not.toContain("useMutation");
     expect(DIALOG).not.toContain("api.entries");

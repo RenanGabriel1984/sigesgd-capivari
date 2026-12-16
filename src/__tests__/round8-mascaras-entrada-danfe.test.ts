@@ -470,7 +470,7 @@ describe("§12/§13 — Conferência humana obrigatória e regressão", () => {
     expect(DIALOG).not.toContain("api.entries");
     expect(DIALOG).not.toContain("createEntry");
     expect(DIALOG).not.toContain("confirmEntry");
-    expect(DIALOG).toContain("Conferir na Entrada");
+    expect(DIALOG).toContain("Avançar para a entrada");
     expect(DIALOG).toContain("nada é criado sem a sua confirmação");
   });
 
