@@ -36,6 +36,8 @@ export interface NfeItem {
   totalValue?: number;
   /** Números de série explicitamente lidos no bloco do item da DANFE. */
   serialNumbers?: string[];
+  /** Origem da lista antes da conferência patrimonial. */
+  serialNumbersSource?: "danfe_ocr" | "manual";
   /** EAN/GTIN (cEAN) — pode ser "SEM GTIN" */
   ean?: string;
   /** Linha original do OCR quando o item depende de conferência (DANFE). */
@@ -154,6 +156,7 @@ export interface NfeDraftItem {
   ean?: string;
   /** Séries lidas na nota; preservadas no rascunho para pré-preencher as unidades. */
   documentSerialNumbers?: string[];
+  documentSerialNumbersSource?: "danfe_ocr" | "manual";
   matchSource?: ProductMatchSource;
   matchScore?: number;
   associationType?: ProductAssociationType;
@@ -1035,6 +1038,7 @@ export function buildEntryDraftFromNfe(
       cfop: item.cfop,
       ean: item.ean,
       documentSerialNumbers: item.serialNumbers?.length ? item.serialNumbers : undefined,
+      documentSerialNumbersSource: item.serialNumbers?.length ? item.serialNumbersSource ?? "danfe_ocr" : undefined,
       matchSource: m.matchSource,
       matchScore: m.matchScore,
       associationType: m.associationType ?? "automatic",
