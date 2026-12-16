@@ -5,16 +5,8 @@ name: Convex — publicar funções em PRODUÇÃO (savory-sockeye-292)
 # não executa mutations de negócio nem altera saldos. O workflow_dispatch
 # continua disponível como execução manual protegida.
 
+# Publicação sempre manual e explicitamente autorizada; merge na main não publica backend.
 on:
-  push:
-    branches: [main]
-    # Só publicar quando houver alteração no código/configuração do backend.
-    # Mudanças exclusivamente no frontend não devem disparar convex deploy.
-    paths:
-      - 'src/convex/**'
-      - 'convex/**'
-      - 'convex.json'
-      - 'convex.config.*'
   workflow_dispatch:
     inputs:
       confirmar:
@@ -33,7 +25,7 @@ concurrency:
 jobs:
   publicar:
     name: Publicar funções no Convex oficial
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirmar == 'publicar-producao'))
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.event.inputs.confirmar == 'publicar-producao'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
