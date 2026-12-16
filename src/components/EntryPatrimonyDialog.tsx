@@ -52,7 +52,7 @@ export function EntryPatrimonyDialog({
         _id: string;
         entryNumber: string;
         materialType?: "consumption" | "permanent";
-        items?: Array<{ _id: string; productId: string; quantity: number; materialType?: "consumption" | "permanent"; documentSerialNumbers?: string[] }>;
+        items?: Array<{ _id: string; productId: string; quantity: number; materialType?: "consumption" | "permanent"; documentSerialNumbers?: string[]; documentSerialNumbersSource?: "danfe_ocr" | "manual" }>;
       }
     | null
     | undefined;
@@ -77,7 +77,7 @@ export function EntryPatrimonyDialog({
       for (const item of currentEntry.items ?? []) {
         if (resolveEntryItemMaterialType(item.materialType, currentEntry.materialType) !== "permanent") continue;
         if (Object.prototype.hasOwnProperty.call(next, item._id)) continue;
-        const units = prefillPatrimonyUnitsFromSerialNumbers(item.documentSerialNumbers);
+        const units = prefillPatrimonyUnitsFromSerialNumbers(item.documentSerialNumbers, item.documentSerialNumbersSource ?? "danfe_ocr", item.quantity);
         if (units.length > 0) next[item._id] = units;
       }
       return next;
@@ -93,6 +93,7 @@ export function EntryPatrimonyDialog({
           productId: item.productId,
           quantity: String(item.quantity),
           documentSerialNumbers: item.documentSerialNumbers ?? [],
+          documentSerialNumbersSource: item.documentSerialNumbersSource ?? "danfe_ocr",
         })),
     [entry?.items, entry?.materialType],
   );
@@ -128,6 +129,7 @@ export function EntryPatrimonyDialog({
         entryItemId: item._id as never,
         patrimonyNumber: unit.patrimonyNumber?.trim() || undefined,
         serialNumber: unit.serialNumber || undefined,
+        serialNumberSource: unit.serialNumber?.trim() ? unit.serialNumberSource ?? "manual" : undefined,
         manufacturer: unit.manufacturer || undefined,
         model: unit.model || undefined,
         acquisitionDate: unit.acquisitionDate || undefined,
@@ -195,7 +197,7 @@ export function EntryPatrimonyDialog({
 
         {items.some((item) => item.documentSerialNumbers.length > 0) && (
           <p className="mb-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
-            O OCR trouxe {items.reduce((total, item) => total + item.documentSerialNumbers.length, 0)} número(s) de série da DANFE. Eles já foram preenchidos nas unidades correspondentes; confira cada um antes de confirmar.
+            {items.reduce((total, item) => total + item.documentSerialNumbers.length, 0)} número(s) de série foram trazidos para esta conferência. Confira cada unidade, corrija divergências e complete as posições pendentes antes de confirmar.
           </p>
         )}
 

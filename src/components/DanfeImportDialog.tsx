@@ -44,6 +44,8 @@ import {
 import {
   isDanfeParseBetter,
 } from "@/lib/danfe-ocr";
+import { decodeDanfeAccessKeyBarcode } from "@/lib/danfe-barcode";
+import { alignDanfeProductColumnLines, type DanfeProductColumnKey, type DanfeProductColumnLine } from "@/lib/danfe-columns";
 import {
   DANFE_REGIONS,
   danfeFieldNotes,
@@ -258,6 +260,46 @@ function rotateCanvas(canvas: HTMLCanvasElement, angle: number): HTMLCanvasEleme
   return rotated;
 }
 
+/**
+ * Procura a chave do DANFE sem depender do OCR textual. A leitura é feita em
+ * quatro orientações e também em um recorte do cabeçalho; somente uma chave
+ * completa e com DV válido é aceita.
+ */
+async function decodeDanfeBarcodeFromPages(
+  canvases: readonly HTMLCanvasElement[],
+  onStatus: (status: string) => void,
+): Promise<string | undefined> {
+  const keys = new Set<string>();
+  const rotations = [0, 90, 180, 270] as const;
+
+  for (const [pageIndex, page] of canvases.entries()) {
+    for (const angle of rotations) {
+      const oriented = angle === 0 ? page : rotateCanvas(page, angle);
+      const fullResult = await decodeDanfeAccessKeyBarcode(oriented);
+      if (fullResult.status === "decoded") keys.add(fullResult.accessKey);
+
+      if (fullResult.status === "ambiguous") {
+        onStatus("O código de barras apresentou mais de uma chave fiscal válida; a identificação ficou pendente para conferência.");
+        return undefined;
+      }
+
+      if (keys.size > 1) {
+        onStatus("Foram encontradas chaves de acesso diferentes no documento; confira a nota antes de avançar.");
+        return undefined;
+      }
+    }
+  }
+
+  if (keys.size === 1) {
+    const [key] = [...keys];
+    onStatus("Código de barras da chave de acesso validado. As outras páginas e orientações não apresentaram outra chave válida.");
+    return key;
+  }
+
+  onStatus("Código de barras não decodificado; o OCR continua como alternativa para a chave de acesso.");
+  return undefined;
+}
+
 // ── Assets do OCR: CDN ou própria origem ────────────────────────────────────
 // Sem VITE_OCR_ASSETS_BASE o tesseract.js baixa worker, core wasm e o
 // traineddata do português do CDN do jsdelivr. Com a variável definida (por
@@ -269,8 +311,17 @@ const OCR_ASSETS_BASE = (
   .trim()
   .replace(/\/+$/, "");
 
+type DanfeOcrWord = {
+  text?: string;
+  confidence?: number;
+  bbox?: { x0: number; y0: number; x1: number; y1: number };
+};
+
 type DanfeOcrWorker = {
-  recognize(image: HTMLCanvasElement): Promise<{ data?: { text?: string } }>;
+  recognize(image: HTMLCanvasElement): Promise<{
+    data?: { text?: string; words?: DanfeOcrWord[] };
+  }>;
+  setParameters?: (parameters: any) => Promise<unknown>;
   terminate(): Promise<unknown>;
 };
 
@@ -303,7 +354,11 @@ async function createDanfeOcrWorker(): Promise<DanfeOcrWorker> {
 async function runTesseractOcr(
   canvas: HTMLCanvasElement,
   worker: DanfeOcrWorker,
+  pageSegMode: "3" | "6" = "3",
 ): Promise<string> {
+  // PSM 6 (bloco uniforme) é aplicado à tabela de produtos e resetado nas
+  // demais regiões. Isso evita que um modo de página anterior contamine a leitura.
+  await worker.setParameters?.({ tessedit_pageseg_mode: pageSegMode });
   const preprocessed = preprocessForOcr(canvas);
   const prepared =
     preprocessed.width < MIN_OCR_WIDTH
@@ -382,6 +437,85 @@ async function ocrPageWithBestOrientation(
   };
 }
 
+const DANFE_PRODUCT_COLUMN_RANGES: ReadonlyArray<{
+  column: DanfeProductColumnKey;
+  start: number;
+  end: number;
+}> = [
+  { column: "code", start: 0.045, end: 0.145 },
+  { column: "description", start: 0.145, end: 0.372 },
+  { column: "ncm", start: 0.372, end: 0.433 },
+  { column: "cst", start: 0.433, end: 0.473 },
+  { column: "cfop", start: 0.473, end: 0.520 },
+  { column: "unit", start: 0.520, end: 0.565 },
+  { column: "quantity", start: 0.565, end: 0.628 },
+  { column: "unitValue", start: 0.628, end: 0.699 },
+  { column: "totalValue", start: 0.699, end: 0.774 },
+];
+
+/**
+ * Lê a tabela fiscal como um único bloco para obter caixas de palavras e,
+ * em seguida, separa cada palavra pela coluna X impressa na DANFE. As linhas
+ * são reconstruídas pela coordenada Y, preservando as linhas de continuação
+ * da descrição (incluindo o bloco de seriais) sem deslocar quantidade/preços.
+ */
+async function ocrDanfeProductColumns(
+  canvas: HTMLCanvasElement,
+  worker: DanfeOcrWorker,
+  region: (typeof DANFE_REGIONS)[number],
+): Promise<string> {
+  const x = Math.max(0, Math.floor(canvas.width * region.x));
+  const y = Math.max(0, Math.floor(canvas.height * region.y));
+  const width = Math.min(canvas.width - x, Math.floor(canvas.width * region.w));
+  const height = Math.min(canvas.height - y, Math.floor(canvas.height * region.h));
+  if (width <= 0 || height <= 0) return "";
+
+  const crop = document.createElement("canvas");
+  crop.width = width;
+  crop.height = height;
+  const cropContext = crop.getContext("2d");
+  if (!cropContext) return "";
+
+  cropContext.drawImage(canvas, x, y, width, height, 0, 0, width, height);
+  const preprocessed = preprocessForOcr(crop);
+  const prepared =
+    preprocessed.width < MIN_OCR_WIDTH
+      ? upscaleCanvas(preprocessed, MIN_OCR_WIDTH)
+      : preprocessed;
+  const scale = prepared.width / crop.width;
+
+  await worker.setParameters?.({
+    tessedit_pageseg_mode: "6",
+    preserve_interword_spaces: "1",
+  });
+  const result = await worker.recognize(prepared);
+  const words = result.data?.words ?? [];
+  if (words.length === 0) return result.data?.text?.trim() ?? "";
+
+  const columnLines: DanfeProductColumnLine[] = [];
+  for (const word of words) {
+    const text = word.text?.trim();
+    const bbox = word.bbox;
+    if (!text || !bbox) continue;
+
+    const centerX = ((bbox.x0 + bbox.x1) / 2) / prepared.width;
+    const layout = DANFE_PRODUCT_COLUMN_RANGES.find(
+      (candidate) => centerX >= candidate.start && centerX < candidate.end,
+    );
+    if (!layout) continue;
+
+    columnLines.push({
+      column: layout.column,
+      text,
+      y: y + ((bbox.y0 + bbox.y1) / 2) / scale,
+      height: Math.max(1, (bbox.y1 - bbox.y0) / scale),
+    });
+  }
+
+  if (columnLines.length === 0) return result.data?.text?.trim() ?? "";
+  return alignDanfeProductColumnLines(columnLines, Math.max(7, 9 / scale)).join("\n");
+}
+
 async function ocrDanfeRegions(
   canvas: HTMLCanvasElement,
   worker: DanfeOcrWorker,
@@ -393,6 +527,13 @@ async function ocrDanfeRegions(
   const texts: string[] = [];
 
   for (const region of DANFE_REGIONS) {
+    if (region.key === "produtos") {
+      onStatus("Lendo tabela por colunas e alinhando linhas da DANFE…");
+      const columnText = await ocrDanfeProductColumns(canvas, worker, region);
+      texts.push(columnText.trim());
+      continue;
+    }
+
     const x = Math.max(0, Math.floor(canvas.width * region.x));
     const y = Math.max(0, Math.floor(canvas.height * region.y));
     const width = Math.min(canvas.width - x, Math.floor(canvas.width * region.w));
@@ -404,7 +545,8 @@ async function ocrDanfeRegions(
     const cropCtx = crop.getContext("2d");
     if (!cropCtx) continue;
     cropCtx.drawImage(canvas, x, y, width, height, 0, 0, width, height);
-    const text = await runTesseractOcr(crop, worker);
+    const pageSegMode = region.key.startsWith("produtos") ? "6" : "3";
+    const text = await runTesseractOcr(crop, worker, pageSegMode);
     // Mantém um slot por região, inclusive quando vazio: o índice precisa
     // continuar alinhado a DANFE_REGIONS para o diagnóstico indicar se a falha
     // ocorreu no cabeçalho, emitente, destinatário, produtos ou totais.
@@ -699,6 +841,35 @@ export async function readDanfeFile(
       : layerMissingCore
         ? "Camada presente, mas sem itens e sem razões sociais — OCR complementar executado para não descartar dados."
         : "Camada de texto com itens/razões sociais utilizáveis — OCR não executado.";
+    // A rasterização também é necessária para ler o código de barras quando o
+    // PDF já possui camada textual utilizável. Isso não força OCR adicional.
+    let canvases: HTMLCanvasElement[] = [];
+    try {
+      canvases = isPdf
+        ? await rasterizePdfPages(f)
+        : formato === "imagem"
+          ? [await loadImageCanvas(f)]
+          : [];
+    } catch (barcodeRasterError) {
+      // Barcode é uma fonte adicional. Um PDF cuja camada textual já é
+      // utilizável não pode falhar só porque a rasterização do código de
+      // barras não está disponível neste ambiente (por exemplo, worker PDF.js
+      // ausente em testes). Nessa situação, a chave continua vindo do texto
+      // validado e a falha opcional não contamina o diagnóstico como erro fatal.
+      // Quando OCR é necessário, a rasterização continua obrigatória.
+      if (needsOcr) {
+        erros.push(`Rasterização da DANFE necessária para OCR/barcode falhou: ${String(barcodeRasterError)}`);
+        throw barcodeRasterError;
+      }
+      onStatus("A camada de texto do PDF está disponível; leitura do código de barras não executada neste ambiente.");
+    }
+    const barcodeAccessKey = canvases.length
+      ? await decodeDanfeBarcodeFromPages(canvases, onStatus)
+      : undefined;
+    if (barcodeAccessKey) {
+      parsedLayer = parseDanfeText(rawText || "", { barcodeAccessKey });
+    }
+
     if (needsOcr) {
       onStatus(
         isPdf
@@ -707,9 +878,6 @@ export async function readDanfeFile(
             : "PDF escaneado — rasterizando a 300 DPI e executando OCR (tesseract.js)…"
           : "Imagem da DANFE — executando OCR (tesseract.js)…",
       );
-      const canvases = isPdf
-        ? await rasterizePdfPages(f)
-        : [await loadImageCanvas(f)];
       const worker = await createDanfeOcrWorker();
       try {
         for (const [index, canvas] of canvases.entries()) {
@@ -747,6 +915,7 @@ export async function readDanfeFile(
     mergedOcr = sourcedOcr.merged;
     parsedOcr = parseDanfeText(mergedOcr, {
       lineSources: sourcedOcr.lines.map((line) => line.source),
+      barcodeAccessKey,
     });
     comparisonBetter = isDanfeParseBetter(parsedOcr, parsedLayer);
     final = comparisonBetter ? parsedOcr : parsedLayer;

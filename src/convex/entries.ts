@@ -304,6 +304,7 @@ export const create = mutation({
       // ── Identificadores originais da NF-e ──
       supplierCode: v.optional(v.string()),
       documentSerialNumbers: v.optional(v.array(v.string())),
+      documentSerialNumbersSource: v.optional(v.union(v.literal("danfe_ocr"), v.literal("manual"))),
       ncm: v.optional(v.string()),
       cfop: v.optional(v.string()),
       ean: v.optional(v.string()),
@@ -441,6 +442,7 @@ export const create = mutation({
         documentSerialNumbers: item.documentSerialNumbers
           ?.map((serial) => serial.trim())
           .filter(Boolean),
+        documentSerialNumbersSource: item.documentSerialNumbersSource,
         ncm: item.ncm || undefined,
         cfop: item.cfop || undefined,
         ean: item.ean || undefined,
@@ -1100,6 +1102,7 @@ export const setUnits = mutation({
       entryItemId: v.id("entryItems"),
       patrimonyNumber: v.optional(v.string()),
       serialNumber: v.optional(v.string()),
+      serialNumberSource: v.optional(v.union(v.literal("danfe_ocr"), v.literal("manual"), v.literal("scanner"), v.literal("spreadsheet"))),
       manufacturer: v.optional(v.string()),
       model: v.optional(v.string()),
       acquisitionDate: v.optional(v.string()),
@@ -1139,6 +1142,24 @@ export const setUnits = mutation({
       }
     }
 
+    // Cada linha permanente precisa ter uma unidade identificada por quantidade.
+    // A validação no backend impede que clientes alternativos contornem a tela.
+    for (const item of items) {
+      const materialType = resolveEntryItemMaterialType(item.materialType, entry.materialType);
+      const itemUnits = args.units.filter((unit) => unit.entryItemId === item._id);
+      if (materialType === "permanent") {
+        if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0 || itemUnits.length !== item.quantity) {
+          throw new Error(`Item permanente ${item._id}: registre exatamente uma unidade por item recebido (quantidade ${item.quantity}, unidades ${itemUnits.length}).`);
+        }
+        const product: any = await ctx.db.get(item.productId);
+        if (product?.hasSerial && itemUnits.some((unit) => !unit.serialNumber?.trim())) {
+          throw new Error(`O produto "${product.name}" exige número de série em todas as unidades.`);
+        }
+      } else if (itemUnits.length > 0) {
+        throw new Error("Unidades patrimoniais não podem ser vinculadas a item classificado como material de consumo.");
+      }
+    }
+
     // Números de série identificam unidades físicas e não podem se repetir
     // dentro da mesma entrada, ainda que o tombamento oficial esteja pendente.
     const seenSerials = new Set<string>();
@@ -1165,6 +1186,18 @@ export const setUnits = mutation({
       ctx.db.query("entryItemUnits").collect(),
       ctx.db.query("assets").collect(),
     ]);
+    for (const serial of seenSerials) {
+      const unitOwner = knownUnits.find((row: any) =>
+        row.entryId !== args.entryId &&
+        row.serialNumber?.trim().toLocaleUpperCase("pt-BR") === serial
+      );
+      if (unitOwner) throw new Error(`O número de série ${serial} já está associado a outra unidade recebida.`);
+      const assetOwner = knownAssets.find((row: any) =>
+        row.serialNumber?.trim().toLocaleUpperCase("pt-BR") === serial
+      );
+      if (assetOwner) throw new Error(`O número de série ${serial} já consta no cadastro de equipamentos.`);
+    }
+
     for (const number of seen) {
       const unitOwner = knownUnits.find((row: any) =>
         row.entryId !== args.entryId &&
@@ -1193,6 +1226,7 @@ export const setUnits = mutation({
         productId: item.productId,
         patrimonyNumber: u.patrimonyNumber?.trim() || undefined,
         serialNumber: u.serialNumber?.trim() || undefined,
+        serialNumberSource: u.serialNumber?.trim() ? u.serialNumberSource ?? "manual" : undefined,
         manufacturer: u.manufacturer?.trim() || undefined,
         model: u.model?.trim() || undefined,
         acquisitionDate: u.acquisitionDate?.trim() || undefined,
@@ -1214,9 +1248,24 @@ export const setUnits = mutation({
     }
 
     await ctx.db.patch(args.entryId, { updatedAt: now });
+    const sourceCounts = args.units.reduce((counts: Record<string, number>, unit) => {
+      if (!unit.serialNumber?.trim()) return counts;
+      const source = unit.serialNumberSource ?? "manual";
+      counts[source] = (counts[source] ?? 0) + 1;
+      return counts;
+    }, {});
+    const sourceSummary = Object.entries(sourceCounts).map(([source, count]) => `${source}: ${count}`).join(", ");
+    // A trilha registra o serial individual, a linha da NF-e e a origem da
+    // informação; isso permite reconstruir a conferência sem depender da tela.
+    const serialTrace = args.units
+      .filter((unit) => unit.serialNumber?.trim())
+      .map((unit) => {
+        const source = unit.serialNumberSource ?? "manual";
+        return `item ${unit.entryItemId}: ${unit.serialNumber!.trim()} (origem: ${source})`;
+      });
     await ctx.db.insert("auditLogs", {
       userId, action: "update", entity: "entryItemUnits", entityId: args.entryId,
-      details: `Entrada ${entry.entryNumber}: ${args.units.length} unidade(s) patrimonial(is) registrada(s)`,
+      details: `Entrada ${entry.entryNumber}: ${args.units.length} unidade(s) patrimonial(is) registrada(s). Origem dos seriais: ${sourceSummary || "não informada"}. Seriais conferidos: ${serialTrace.join("; ") || "nenhum"}.`,
       timestamp: now,
     });
     return args.entryId;

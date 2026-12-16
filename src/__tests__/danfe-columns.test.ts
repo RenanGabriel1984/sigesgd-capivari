@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { alignDanfeProductColumnLines } from "@/lib/danfe-columns";
+
+describe("DANFE product table column reconstruction", () => {
+  it("aligns independent columns into item rows without shifting values", () => {
+    const lines = alignDanfeProductColumnLines([
+      { column: "code", text: "5483", y: 100, height: 10 },
+      { column: "description", text: "COMPUTADOR AMD R5", y: 101, height: 10 },
+      { column: "ncm", text: "84715010", y: 100, height: 10 },
+      { column: "cst", text: "000", y: 100, height: 10 },
+      { column: "cfop", text: "5102", y: 101, height: 10 },
+      { column: "unit", text: "UN", y: 100, height: 10 },
+      { column: "quantity", text: "15", y: 100, height: 10 },
+      { column: "unitValue", text: "2634,98", y: 101, height: 10 },
+      { column: "totalValue", text: "39524,70", y: 100, height: 10 },
+      { column: "description", text: "SERIE(s): 1051265483086 -", y: 113, height: 9 },
+      { column: "description", text: "1051265483087 - 1051265483088", y: 126, height: 9 },
+      { column: "code", text: "476", y: 145, height: 10 },
+      { column: "description", text: "MOUSE USB", y: 145, height: 10 },
+      { column: "ncm", text: "84716053", y: 146, height: 10 },
+      { column: "quantity", text: "15", y: 145, height: 10 },
+      { column: "unitValue", text: "0,01", y: 145, height: 10 },
+      { column: "totalValue", text: "0,15", y: 145, height: 10 },
+    ]);
+
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toContain("5483 COMPUTADOR AMD R5 84715010 000 5102 UN 15 2634,98 39524,70");
+    expect(lines[1]).toBe("SERIE(s): 1051265483086 -");
+    expect(lines[2]).toBe("1051265483087 - 1051265483088");
+    expect(lines[3]).toContain("476 MOUSE USB 84716053");
+  });
+
+  it("does not merge adjacent item rows whose baselines are farther apart", () => {
+    const lines = alignDanfeProductColumnLines([
+      { column: "code", text: "476", y: 100, height: 10 },
+      { column: "description", text: "MOUSE", y: 100, height: 10 },
+      { column: "code", text: "5649", y: 121, height: 10 },
+      { column: "description", text: "TECLADO", y: 121, height: 10 },
+    ]);
+
+    expect(lines).toEqual(["476 MOUSE", "5649 TECLADO"]);
+  });
+});
