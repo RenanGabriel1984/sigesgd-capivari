@@ -759,10 +759,14 @@ export async function readDanfeFile(
       // Barcode é uma fonte adicional. Um PDF cuja camada textual já é
       // utilizável não pode falhar só porque a rasterização do código de
       // barras não está disponível neste ambiente (por exemplo, worker PDF.js
-      // ausente em testes). Quando o OCR é necessário, a rasterização continua
-      // sendo obrigatória e a falha é propagada com a causa original.
-      erros.push(`Rasterização para leitura do código de barras falhou: ${String(barcodeRasterError)}`);
-      if (needsOcr) throw barcodeRasterError;
+      // ausente em testes). Nessa situação, a chave continua vindo do texto
+      // validado e a falha opcional não contamina o diagnóstico como erro fatal.
+      // Quando OCR é necessário, a rasterização continua obrigatória.
+      if (needsOcr) {
+        erros.push(`Rasterização da DANFE necessária para OCR/barcode falhou: ${String(barcodeRasterError)}`);
+        throw barcodeRasterError;
+      }
+      onStatus("A camada de texto do PDF está disponível; leitura do código de barras não executada neste ambiente.");
     }
     const barcodeAccessKey = canvases.length
       ? await decodeDanfeBarcodeFromPages(canvases, onStatus)
