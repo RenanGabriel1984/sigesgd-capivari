@@ -84,6 +84,7 @@ describe("DANFE CODE-128 access-key decoding", () => {
 
   it("uses the barcode key as authority and preserves an OCR conflict as a warning", () => {
     const parsed = parseDanfeText([
+      "Chave de acesso: " + KEY_2,
       "NF-e Nº 2",
       "SÉRIE: 001",
       "CNPJ: 11.222.333/0001-81",
