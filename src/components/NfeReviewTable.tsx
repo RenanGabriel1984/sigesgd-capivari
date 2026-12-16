@@ -383,7 +383,7 @@ export function NfeReviewTable({
                         Números de série ({serialNumbers.length}) — um por linha
                       </label>
                       {serialNumbers.length > 0 && (
-                        <Badge variant="outline" className="text-[10px]">Lidos na DANFE · conferir</Badge>
+                        <Badge variant="outline" className="text-[10px]">{review.item.serialNumbersSource === "manual" ? "Lista revisada manualmente" : "Sugestão do OCR · conferir"}</Badge>
                       )}
                     </div>
                     <Textarea
@@ -396,6 +396,7 @@ export function NfeReviewTable({
                         item: {
                           ...review.item,
                           serialNumbers: event.target.value.split(/\r?\n/).map((serial) => serial.trim()).filter(Boolean),
+                          serialNumbersSource: "manual",
                         },
                       })}
                     />
