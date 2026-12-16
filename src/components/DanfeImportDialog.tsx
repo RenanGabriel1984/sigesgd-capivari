@@ -748,11 +748,22 @@ export async function readDanfeFile(
         : "Camada de texto com itens/razões sociais utilizáveis — OCR não executado.";
     // A rasterização também é necessária para ler o código de barras quando o
     // PDF já possui camada textual utilizável. Isso não força OCR adicional.
-    const canvases = isPdf
-      ? await rasterizePdfPages(f)
-      : formato === "imagem"
-        ? [await loadImageCanvas(f)]
-        : [];
+    let canvases: HTMLCanvasElement[] = [];
+    try {
+      canvases = isPdf
+        ? await rasterizePdfPages(f)
+        : formato === "imagem"
+          ? [await loadImageCanvas(f)]
+          : [];
+    } catch (barcodeRasterError) {
+      // Barcode é uma fonte adicional. Um PDF cuja camada textual já é
+      // utilizável não pode falhar só porque a rasterização do código de
+      // barras não está disponível neste ambiente (por exemplo, worker PDF.js
+      // ausente em testes). Quando o OCR é necessário, a rasterização continua
+      // sendo obrigatória e a falha é propagada com a causa original.
+      erros.push(`Rasterização para leitura do código de barras falhou: ${String(barcodeRasterError)}`);
+      if (needsOcr) throw barcodeRasterError;
+    }
     const barcodeAccessKey = canvases.length
       ? await decodeDanfeBarcodeFromPages(canvases, onStatus)
       : undefined;
