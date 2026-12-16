@@ -77,7 +77,7 @@ export function EntryPatrimonyDialog({
       for (const item of currentEntry.items ?? []) {
         if (resolveEntryItemMaterialType(item.materialType, currentEntry.materialType) !== "permanent") continue;
         if (Object.prototype.hasOwnProperty.call(next, item._id)) continue;
-        const units = prefillPatrimonyUnitsFromSerialNumbers(item.documentSerialNumbers, item.documentSerialNumbersSource ?? "danfe_ocr");
+        const units = prefillPatrimonyUnitsFromSerialNumbers(item.documentSerialNumbers, item.documentSerialNumbersSource ?? "danfe_ocr", item.quantity);
         if (units.length > 0) next[item._id] = units;
       }
       return next;
