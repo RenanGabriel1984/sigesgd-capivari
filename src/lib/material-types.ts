@@ -90,15 +90,20 @@ export interface PatrimonyUnitDraft {
 export function prefillPatrimonyUnitsFromSerialNumbers(
   serialNumbers: readonly string[] | undefined,
   source: "danfe_ocr" | "manual" = "danfe_ocr",
+  expectedQuantity?: number,
 ): PatrimonyUnitDraft[] {
-  return (serialNumbers ?? [])
+  const cleanSerials = (serialNumbers ?? [])
     .map((serialNumber) => serialNumber.trim())
-    .filter(Boolean)
-    .map((serialNumber) => ({
-      serialNumber,
-      serialNumberSource: source,
-      patrimonyStatus: "in_stock" as const,
-    }));
+    .filter(Boolean);
+  const slots = Number.isSafeInteger(expectedQuantity) && (expectedQuantity ?? 0) > 0
+    ? Math.max(expectedQuantity ?? 0, cleanSerials.length)
+    : cleanSerials.length;
+
+  return Array.from({ length: slots }, (_, index) => ({
+    serialNumber: cleanSerials[index] ?? "",
+    ...(cleanSerials[index] ? { serialNumberSource: source } : {}),
+    patrimonyStatus: "in_stock" as const,
+  }));
 }
 
 /**
