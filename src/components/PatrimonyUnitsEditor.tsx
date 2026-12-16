@@ -259,7 +259,7 @@ export function PatrimonyUnitsEditor({
       </div>
       <p className="text-xs text-muted-foreground">
         Registre uma identificação por equipamento. Digite, use um leitor de código de barras, cole uma lista ou importe Excel/CSV.
-        O número patrimonial é opcional; a TI não realiza o tombamento oficial.
+        Informe o número patrimonial somente quando já conhecido; a TI não realiza tombamento oficial. O tombamento oficial é responsabilidade do Departamento de Patrimônio.
       </p>
 
       {items.map((item, idx) => {
