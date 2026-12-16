@@ -79,51 +79,61 @@ function bestCodeword(
  * It verifies the Code 128 weighted checksum and the NF-e 44-digit DV.
  */
 export function decodeCode128CFromRuns(runs: readonly number[]): string | undefined {
-  if (runs.length < 6 * 25 + 1 || runs.length % 1 !== 0) return undefined;
+  if (runs.length < 6 * 25 + 1) return undefined;
 
-  const start = bestCodeword(runs, 0);
-  if (!start || start.codeword !== 105) return undefined;
+  // A scanline may contain a page rule or a fold artifact before the barcode.
+  // Search only even run offsets, where a black start bar can begin.
+  for (let startOffset = 0; startOffset <= runs.length - 151; startOffset += 2) {
+    const start = bestCodeword(runs, startOffset);
+    if (!start || start.codeword !== 105) continue;
 
-  const dataAndChecksum: number[] = [];
-  let cursor = 6;
-  let stopModuleWidth = 0;
-  let foundStop = false;
+    const dataAndChecksum: number[] = [];
+    let cursor = startOffset + 6;
+    let foundStop = false;
 
-  for (let symbols = 0; symbols < 32 && cursor + 6 <= runs.length; symbols++) {
-    const match = bestCodeword(runs, cursor);
-    if (!match) return undefined;
-
-    if (match.codeword === 106) {
-      stopModuleWidth = match.moduleWidth;
-      // Code 128 STOP has a seventh, two-module black termination bar.
-      const terminationBar = runs[cursor + 6];
-      if (terminationBar === undefined || Math.abs(terminationBar - 2 * stopModuleWidth) > stopModuleWidth * 0.85) {
-        return undefined;
+    for (let symbols = 0; symbols < 32 && cursor + 6 <= runs.length; symbols++) {
+      const match = bestCodeword(runs, cursor);
+      if (!match) {
+        // Some scanned DANFEs have a vertical crease across the stop symbol.
+        // Permit that single damaged terminator only after all 22 data pairs
+        // and the checksum have been read; fiscal DV validation follows below.
+        foundStop = dataAndChecksum.length === 23 && runs.length - cursor <= 13;
+        break;
       }
-      foundStop = true;
-      break;
+
+      if (match.codeword === 106) {
+        // Code 128 STOP has a seventh, two-module black termination bar.
+        const terminationBar = runs[cursor + 6];
+        foundStop =
+          terminationBar !== undefined &&
+          Math.abs(terminationBar - 2 * match.moduleWidth) <= match.moduleWidth * 0.85;
+        break;
+      }
+
+      if (match.codeword > 102) break;
+      dataAndChecksum.push(match.codeword);
+      cursor += 6;
     }
 
-    if (match.codeword > 102) return undefined;
-    dataAndChecksum.push(match.codeword);
-    cursor += 6;
+    if (!foundStop || dataAndChecksum.length !== 23) continue;
+
+    const checksum = dataAndChecksum[dataAndChecksum.length - 1];
+    const dataCodes = dataAndChecksum.slice(0, -1);
+    if (dataCodes.length !== 22 || dataCodes.some((value) => value < 0 || value > 99)) {
+      continue;
+    }
+
+    const expectedChecksum = (
+      105 + dataCodes.reduce((sum, value, index) => sum + value * (index + 1), 0)
+    ) % 103;
+    if (checksum !== expectedChecksum) continue;
+
+    const rawKey = dataCodes.map((value) => String(value).padStart(2, "0")).join("");
+    const validKey = normalizeAccessKeyBarcode(rawKey);
+    if (validKey) return validKey;
   }
 
-  if (!foundStop || dataAndChecksum.length !== 23) return undefined;
-
-  const checksum = dataAndChecksum[dataAndChecksum.length - 1];
-  const dataCodes = dataAndChecksum.slice(0, -1);
-  if (dataCodes.length !== 22 || dataCodes.some((value) => value < 0 || value > 99)) {
-    return undefined;
-  }
-
-  const expectedChecksum = (
-    105 + dataCodes.reduce((sum, value, index) => sum + value * (index + 1), 0)
-  ) % 103;
-  if (checksum !== expectedChecksum) return undefined;
-
-  const rawKey = dataCodes.map((value) => String(value).padStart(2, "0")).join("");
-  return normalizeAccessKeyBarcode(rawKey);
+  return undefined;
 }
 
 function otsuThreshold(data: Uint8ClampedArray): number {
@@ -175,7 +185,7 @@ function runsFromScanline(
   for (let x = 0; x < width; x++) {
     const offset = (row * width + x) * 4;
     const gray = 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2];
-    if (gray < threshold) {
+    if (gray <= threshold) {
       firstBlack = x;
       break;
     }
@@ -189,7 +199,7 @@ function runsFromScanline(
   for (let x = firstBlack; x < width; x++) {
     const offset = (row * width + x) * 4;
     const gray = 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2];
-    const isBlack = gray < threshold;
+    const isBlack = gray <= threshold;
     if (isBlack === previousBlack) {
       runLength++;
     } else {
