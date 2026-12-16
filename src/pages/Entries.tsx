@@ -2546,6 +2546,8 @@ function EntriesPage() {
         supplierCnpj={nfeSupplier?.cnpj ?? nfe.emitterCnpj}
         invoiceNumber={nfe.number}
         invoiceDate={nfe.emissionDate}
+        hasImportedXml={Boolean(nfeXmlFile || nfeStoredDocuments.xmlStorageId)}
+        hasDanfePdf={Boolean(danfeFile || nfeStoredDocuments.documentStorageId)}
         itemCount={nfeItems.length}
         receivedDate={nfeReceivedDate}
         onReceivedDateChange={setNfeReceivedDate}
