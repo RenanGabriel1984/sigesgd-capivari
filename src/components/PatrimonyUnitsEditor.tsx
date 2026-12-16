@@ -57,6 +57,43 @@ function splitSerialList(raw: string): string[] {
     .filter(Boolean);
 }
 
+/** Gera um modelo Excel com uma linha para cada unidade esperada do item. */
+function exportSerialTemplate(
+  productName: string,
+  quantity: number,
+  units: PatrimonyUnitDraft[],
+): void {
+  const rows = Array.from({ length: quantity }, (_, index) => {
+    const unit = units[index] ?? emptyUnit();
+    return {
+      Unidade: index + 1,
+      Produto: productName,
+      "Número patrimonial (opcional)": unit.patrimonyNumber ?? "",
+      "Número de série": unit.serialNumber ?? "",
+      Fabricante: unit.manufacturer ?? "",
+      Modelo: unit.model ?? "",
+      "Origem atual": unit.serialNumberSource
+        ? SERIAL_SOURCE_LABELS[unit.serialNumberSource]
+        : "",
+      Observação: unit.observation ?? "",
+    };
+  });
+  const worksheet = XLSX.utils.json_to_sheet(rows);
+  worksheet["!cols"] = [
+    { wch: 10 }, { wch: 38 }, { wch: 28 }, { wch: 24 },
+    { wch: 22 }, { wch: 22 }, { wch: 22 }, { wch: 36 },
+  ];
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Conferência");
+  const safeName = productName
+    .normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .toLowerCase() || "produto";
+  XLSX.writeFile(workbook, `conferencia-seriais-${safeName}.xlsx`);
+}
+
 /** Lê a primeira aba; aceita coluna identificada como série/serial ou planilha de uma coluna. */
 async function readSerialsFromSpreadsheet(file: File): Promise<string[]> {
   const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
@@ -175,7 +212,7 @@ export function PatrimonyUnitsEditor({
       const serial = serials[index];
       return serial
         ? { ...previous, serialNumber: serial, serialNumberSource: source }
-        : previous;
+        : { ...previous, serialNumber: "", serialNumberSource: undefined };
     });
     onChange(itemId, next);
     setFeedback(itemId, `${serials.length} série(s) aplicada(s). Confira as ${quantity} unidades antes de salvar.`);
@@ -203,7 +240,7 @@ export function PatrimonyUnitsEditor({
         const serial = serials[index];
         return serial
           ? { ...previousUnit, serialNumber: serial, serialNumberSource: "spreadsheet" as const }
-          : previousUnit;
+          : { ...previousUnit, serialNumber: "", serialNumberSource: undefined };
       });
       onChange(itemId, next);
       setFeedback(itemId, `Planilha importada: ${serials.length} série(s) preenchida(s). Confira as unidades restantes.`);
@@ -321,6 +358,13 @@ export function PatrimonyUnitsEditor({
                   </select>
                   <Button size="sm" variant="outline" onClick={() => applySerialList(itemId, qty)}>
                     Aplicar lista
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => exportSerialTemplate(product?.name ?? "Produto", qty, units)}
+                  >
+                    Baixar modelo Excel
                   </Button>
                   <label className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-md border px-3 text-xs hover:bg-muted">
                     <Upload className="h-3.5 w-3.5" />
