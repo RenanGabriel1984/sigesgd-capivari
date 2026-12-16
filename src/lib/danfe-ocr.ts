@@ -97,6 +97,8 @@ export interface DanfeItem {
   totalValue: number;
   /** Números de série lidos no bloco associado a este item da DANFE. */
   serialNumbers?: string[];
+  /** Origem da lista: OCR original ou correção manual na conferência. */
+  serialNumbersSource?: "danfe_ocr" | "manual";
   /**
    * Linha ORIGINAL do OCR quando o item ainda depende de conferência. Serve
    * para o operador ver o texto exato que o documento produziu — inclusive os
@@ -642,6 +644,17 @@ export function validateAccessKey44(raw: string | null | undefined): boolean {
   const digits = raw.replace(/\D/g, "");
   if (digits.length !== 44) return false;
   return isValidAccessKey44(digits);
+}
+
+/**
+ * Normaliza um valor bruto de leitor CODE-128 e só aceita uma chave NF-e
+ * completa (44 dígitos) com dígito verificador válido. Não tenta completar
+ * caracteres ausentes nem corrigir uma leitura parcial.
+ */
+export function normalizeAccessKeyBarcode(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  const digits = raw.replace(/\D/g, "");
+  return validateAccessKey44(digits) ? digits : undefined;
 }
 
 export interface AccessKeyParts {
@@ -2551,6 +2564,7 @@ function attachItemSerialNumbers(
     return {
       ...item,
       serialNumbers,
+      serialNumbersSource: "danfe_ocr",
       ...(reviewNotes.length ? { needsReview: true, reviewNotes } : {}),
     };
   });
@@ -3005,15 +3019,18 @@ export interface DanfeParseOptions {
    * entre página e regiões saiba distinguir as origens.
    */
   lineSources?: readonly string[];
+  /** Chave validada pelo leitor de código de barras CODE-128 do DANFE. */
+  barcodeAccessKey?: string | null;
 }
 
 export function parseDanfeText(
   text: string | null | undefined,
   options: DanfeParseOptions = {},
 ): DanfeParseResult {
-  if (!text || !text.trim()) return emptyResult(false);
+  const barcodeAccessKey = normalizeAccessKeyBarcode(options.barcodeAccessKey);
+  if ((!text || !text.trim()) && !barcodeAccessKey) return emptyResult(false);
 
-  const clean = text.replace(/\r\n?/g, "\n").trim();
+  const clean = (text ?? "").replace(/\r\n?/g, "\n").trim();
   const rawLines = clean
     .split("\n")
     .map((line) => line.trim().replace(/\s+/g, " "));
@@ -3142,7 +3159,8 @@ export function parseDanfeText(
     }
   }
 
-  const accessKey = extractAccessKey44(clean);
+  const ocrAccessKey = extractAccessKey44(clean);
+  const accessKey = barcodeAccessKey ?? ocrAccessKey;
   const keyParts = parseAccessKey44(accessKey);
 
   // O bloco da chave de acesso já contém o CNPJ/CPF do emitente (posições 7–20).
@@ -3226,6 +3244,12 @@ export function parseDanfeText(
   // ─── Número, série e emissão: a chave válida é a fonte autoritativa ────
   const notes: Record<string, string> = {};
   const confidence: Record<string, number> = {};
+  if (barcodeAccessKey) {
+    notes.accessKey = ocrAccessKey && ocrAccessKey !== barcodeAccessKey
+      ? "A chave de acesso foi decodificada do código de barras CODE-128 e validada pelo dígito verificador. A leitura OCR da chave divergiu; prevalece o código de barras. Confira visualmente a divergência."
+      : "A chave de acesso foi decodificada do código de barras CODE-128 e validada pelo dígito verificador.";
+    confidence.accessKey = 100;
+  }
 
   // ─── Destinatário sem rótulo de seção (OCR real das regiões) ────────────
   // No OCR das regiões o rótulo "DESTINATÁRIO/REMETENTE" frequentemente NÃO
