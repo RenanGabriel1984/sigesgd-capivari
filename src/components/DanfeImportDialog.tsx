@@ -513,7 +513,7 @@ async function ocrDanfeProductColumns(
   }
 
   if (columnLines.length === 0) return result.data?.text?.trim() ?? "";
-  return alignDanfeProductColumnLines(columnLines, Math.max(7, 9 / scale)).join("\\n");
+  return alignDanfeProductColumnLines(columnLines, Math.max(7, 9 / scale)).join("\n");
 }
 
 async function ocrDanfeRegions(
