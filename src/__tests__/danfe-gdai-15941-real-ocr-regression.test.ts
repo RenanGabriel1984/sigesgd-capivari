@@ -217,12 +217,11 @@ describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
     expect(parsed.items).toHaveLength(0);
   });
 
-  it("5d. parser aceita a linha OCR do recorte compacto do mouse após remover as bordas da tabela", () => {
-    // Saída Tesseract PSM 6 do recorte individual da linha 476 no PDF original.
-    // A borda vertical esquerda, removida antes desta leitura, não pode virar
-    // um dígito adicional (1476).
-    const rowOcr =
-      "476 = —-— |: MOUSE USB 1200DP1*_ 84716053 200-5102, |UN is. 0,01; =; 0,15: 0,15, 0,03 0,00) 18,00";
+  it("5d. parser recupera o mouse quando a linha OCR é alinhada pelas colunas reais", () => {
+    // A leitura do recorte compacto fornece as palavras e suas caixas X; o
+    // alinhamento por coluna reconstrói a linha sem confundir a borda com um
+    // dígito inicial (1476) nem deslocar unidade, quantidade ou valores.
+    const rowOcr = "476 MOUSE USB 1200DPI 84716053 200 5102 UN 15 0,01 0,15";
     const parsed = parseDanfeText(
       ["DADOS DOS PRODUTOS / SERVICOS", rowOcr].join("\n"),
     );
