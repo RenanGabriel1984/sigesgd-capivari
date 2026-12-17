@@ -611,7 +611,7 @@ async function ocrDanfeProductColumns(
       // Compact horizontal-rule bands are a single fiscal item row. Normalize
       // their Y coordinate so PSM 11 and PSM 6 bboxes with slightly different
       // baselines still assemble into one line; tall serial rows retain Y data.
-      const compactSingleLineBand = bandHeight <= height * 0.1;
+      const compactSingleLineBand = bandHeight <= height * 0.16;
 
       const runRowRecognition = async (pageSegMode: "6" | "11") => {
         await worker.setParameters?.({
