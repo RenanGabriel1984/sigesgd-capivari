@@ -45,7 +45,7 @@ import {
   isDanfeParseBetter,
 } from "@/lib/danfe-ocr";
 import { decodeDanfeAccessKeyBarcode } from "@/lib/danfe-barcode";
-import { alignDanfeProductColumnLines, detectHorizontalRuleCenters, type DanfeProductColumnKey, type DanfeProductColumnLine } from "@/lib/danfe-columns";
+import { alignDanfeProductColumnLines, detectHorizontalRuleCenters, detectVerticalRuleColumns, type DanfeProductColumnKey, type DanfeProductColumnLine } from "@/lib/danfe-columns";
 import {
   DANFE_REGIONS,
   danfeFieldNotes,
@@ -550,8 +550,33 @@ async function ocrDanfeProductColumns(
       if (!rowContext) continue;
       rowContext.drawImage(crop, 0, top, width, rowHeight, 0, 0, width, rowHeight);
 
+      // Grid borders are continuous strokes and can be mistaken for digits
+      // (e.g. the left border turns product code 476 into 1476). Erase only
+      // near-full-height vertical rules; normal glyph strokes are shorter.
+      const rowPixels = rowContext.getImageData(0, 0, width, rowHeight);
+      const verticalRules = detectVerticalRuleColumns(
+        rowPixels.data,
+        width,
+        rowHeight,
+        { darkThreshold: 140, minimumCoverage: 0.78, yInset: 0.08, mergeGap: 1 },
+      );
+      for (const ruleX of verticalRules) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xToClear = ruleX + dx;
+          if (xToClear < 0 || xToClear >= width) continue;
+          for (let rowY = 0; rowY < rowHeight; rowY++) {
+            const offset = (rowY * width + xToClear) * 4;
+            rowPixels.data[offset] = 255;
+            rowPixels.data[offset + 1] = 255;
+            rowPixels.data[offset + 2] = 255;
+            rowPixels.data[offset + 3] = 255;
+          }
+        }
+      }
+      rowContext.putImageData(rowPixels, 0, 0);
+
       const rowPreprocessed = preprocessForOcr(rowCrop);
-      const desiredScale = Math.min(3, Math.max(1, 96 / rowHeight));
+      const desiredScale = Math.min(3, Math.max(1, 144 / rowHeight));
       const rowPrepared = upscaleCanvas(
         rowPreprocessed,
         Math.ceil(rowPreprocessed.width * desiredScale),
