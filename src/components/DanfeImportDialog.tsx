@@ -586,19 +586,45 @@ async function ocrDanfeProductColumns(
         preserve_interword_spaces: "1",
       });
       const rowResult = await worker.recognize(rowPrepared);
-      const rowText = rowResult.data?.text?.trim();
-      if (!rowText) continue;
+      const rowScale = rowPrepared.width / rowCrop.width;
+      const rowColumnLines: DanfeProductColumnLine[] = [];
+      for (const word of rowResult.data?.words ?? []) {
+        const text = word.text?.trim();
+        const bbox = word.bbox;
+        if (!text || !bbox) continue;
+        const centerX = ((bbox.x0 + bbox.x1) / 2) / rowPrepared.width;
+        const layout = DANFE_PRODUCT_COLUMN_RANGES.find(
+          (candidate) => centerX >= candidate.start && centerX < candidate.end,
+        );
+        if (!layout) continue;
+        rowColumnLines.push({
+          column: layout.column,
+          text,
+          y: ((bbox.y0 + bbox.y1) / 2) / rowScale,
+          height: Math.max(1, (bbox.y1 - bbox.y0) / rowScale),
+        });
+      }
 
-      const rowParsed = parseDanfeText(
-        `DADOS DOS PRODUTOS / SERVICOS\\n${rowText}`,
-      );
-      const newCodes = rowParsed.items
-        .map((item) => item.code)
-        .filter((code) => code && !existingCodes.has(code));
-      if (!newCodes.length) continue;
+      const alignedRowText = rowColumnLines.length
+        ? alignDanfeProductColumnLines(rowColumnLines, Math.max(7, 9 / rowScale)).join("\n")
+        : "";
+      const rowCandidates = [
+        alignedRowText,
+        rowResult.data?.text?.trim() ?? "",
+      ].filter(Boolean);
+      for (const rowText of rowCandidates) {
+        const rowParsed = parseDanfeText(
+          `DADOS DOS PRODUTOS / SERVICOS\\n${rowText}`,
+        );
+        const newCodes = rowParsed.items
+          .map((item) => item.code)
+          .filter((code) => code && !existingCodes.has(code));
+        if (!newCodes.length) continue;
 
-      supplementalRows.push(rowText);
-      for (const code of newCodes) existingCodes.add(code);
+        supplementalRows.push(rowText);
+        for (const code of newCodes) existingCodes.add(code);
+        break;
+      }
     }
   } catch {
     // A canvas without readable pixel data must not abort the original OCR.
