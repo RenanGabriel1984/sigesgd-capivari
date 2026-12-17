@@ -540,9 +540,21 @@ async function ocrDanfeProductColumns(
   // Detect the table's horizontal rules and OCR only short row bands separately.
   // The fallback is appended only when it contributes a product code missing
   // from the column pass, so it cannot duplicate items already extracted.
-  const existingCodes = new Set(
-    parseDanfeText(columnText).items.map((item) => item.code),
+  const primaryParsed = parseDanfeText(columnText);
+  const bestItemByCode = new Map(
+    primaryParsed.items
+      .filter((item) => item.code)
+      .map((item) => [item.code, item]),
   );
+  const supersededPrimaryLines = new Set<string>();
+  const normalizeItemLine = (line: string) => line.trim().replace(/\s+/g, " ").toLowerCase();
+  const itemReadQuality = (item: (typeof primaryParsed.items)[number]) =>
+    Number(item.quantity > 0) +
+    Number(Boolean(item.unit)) +
+    Number(item.unitValue > 0) +
+    Number(item.totalValue > 0) +
+    Number(Boolean(item.description?.trim())) +
+    Number(Boolean(item.ncm));
   const supplementalRows: string[] = [];
   try {
     const rules = detectHorizontalRuleCenters(
@@ -696,13 +708,29 @@ async function ocrDanfeProductColumns(
         const rowParsed = parseDanfeText(
           `DADOS DOS PRODUTOS / SERVICOS\n${rowText}`,
         );
-        const newCodes = rowParsed.items
-          .map((item) => item.code)
-          .filter((code) => code && !existingCodes.has(code));
-        if (!newCodes.length) continue;
+        const improvedItems = rowParsed.items.filter((item) => {
+          if (!item.code) return false;
+          const current = bestItemByCode.get(item.code);
+          if (!current) {
+            bestItemByCode.set(item.code, item);
+            return true;
+          }
+
+          // A partial first-pass line must not suppress a more complete
+          // isolated-row read. Replace its raw line rather than appending a
+          // duplicate product with the same supplier code.
+          if (itemReadQuality(item) > itemReadQuality(current)) {
+            if (current.rawLine) {
+              supersededPrimaryLines.add(normalizeItemLine(current.rawLine));
+            }
+            bestItemByCode.set(item.code, item);
+            return true;
+          }
+          return false;
+        });
+        if (!improvedItems.length) continue;
 
         supplementalRows.push(rowText);
-        for (const code of newCodes) existingCodes.add(code);
         break;
       }
     }
@@ -711,7 +739,13 @@ async function ocrDanfeProductColumns(
     // The primary column extraction remains available as a safe fallback.
   }
 
-  return [columnText, ...supplementalRows].filter(Boolean).join("\n");
+  const primaryWithoutSuperseded = supersededPrimaryLines.size
+    ? columnText
+        .split("\n")
+        .filter((line) => !supersededPrimaryLines.has(normalizeItemLine(line)))
+        .join("\n")
+    : columnText;
+  return [primaryWithoutSuperseded, ...supplementalRows].filter(Boolean).join("\n");
 }
 
 async function ocrDanfeRegions(
