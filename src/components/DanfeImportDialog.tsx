@@ -608,6 +608,10 @@ async function ocrDanfeProductColumns(
         Math.ceil(rowPreprocessed.width * desiredScale),
       );
       const rowScale = rowPrepared.width / rowCrop.width;
+      // Compact horizontal-rule bands are a single fiscal item row. Normalize
+      // their Y coordinate so PSM 11 and PSM 6 bboxes with slightly different
+      // baselines still assemble into one line; tall serial rows retain Y data.
+      const compactSingleLineBand = bandHeight <= height * 0.1;
 
       const runRowRecognition = async (pageSegMode: "6" | "11") => {
         await worker.setParameters?.({
@@ -665,8 +669,12 @@ async function ocrDanfeProductColumns(
           rowColumnLines.push({
             column,
             text,
-            y: ((bbox.y0 + bbox.y1) / 2) / rowScale,
-            height: Math.max(1, (bbox.y1 - bbox.y0) / rowScale),
+            y: compactSingleLineBand
+              ? 10
+              : ((bbox.y0 + bbox.y1) / 2) / rowScale,
+            height: compactSingleLineBand
+              ? 10
+              : Math.max(1, (bbox.y1 - bbox.y0) / rowScale),
           });
           seenColumns.add(column);
         }
