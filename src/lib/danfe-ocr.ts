@@ -884,6 +884,25 @@ function isItemColumnLabel(token: string): boolean {
   return ITEM_COLUMN_LABELS.has(token.toUpperCase());
 }
 
+/**
+ * Linhas administrativas e tributárias fora da tabela de produtos: processo,
+ * edital, pregão, AF, empenho, pedido, tributos aproximados e bases de
+ * cálculo. Mesmo começando por números e contendo valores monetários, nunca
+ * podem virar item de estoque.
+ */
+const ADMIN_TAX_LINE_RE =
+  /\b(?:PROCESSO(?:\s+ADMINISTRATIVO)?|EDITAL|PREG[ÃA]O|EMPENHO|EMPENHOS|NOTA\s+DE\s+EMPENHO|PEDIDO|AUTORIZA[ÇC][ÃA]O\s+(?:DE\s+)?FORNECIMENTO|TRIBUTOS?|VALOR\s+APROXIMADO(?:\s+DOS)?\s+TRIBUTOS?|BASE\s+DE\s+C[ÁA]LCULO|PIS\s*\/\s*COFINS|COFINS\s*\/\s*PIS|INFORMA[ÇC][ÕO]ES\s+COMPLEMENTARES)\b/i;
+
+// Siglas fiscais isoladas (PIS, IPI, ICMS, COFINS) também podem aparecer em
+// códigos ou descrições comerciais. Só bloquear quando acompanhadas por
+// contexto inequívoco de base/alíquota/tributação.
+const TAX_CONTEXT_RE =
+  /\b(?:BASE\s+DE\s+C[ÁA]LCULO|AL[IÍ]QUOTA|TRIBUTOS?|VALOR\s+APROXIMADO|APROXIMADOS?\s+DOS\s+TRIBUTOS?|SUBSTITUI[ÇC][ÃA]O\s+TRIBUT[ÁA]RIA|PIS\s*\/\s*COFINS|COFINS\s*\/\s*PIS)\b/i;
+
+function isAdministrativeOrTaxLine(line: string): boolean {
+  return ADMIN_TAX_LINE_RE.test(line) || TAX_CONTEXT_RE.test(line);
+}
+
 interface ValueWindow {
   start: number;
   unit: string;
@@ -1392,6 +1411,7 @@ function parseItemTokens(
   options: { allowNoIndex?: boolean } = {},
 ): ItemLine | null {
   if (tokens.length < 5) return null;
+  if (isAdministrativeOrTaxLine(tokens.join(" "))) return null;
 
   let index: number | undefined;
   let code: string;
@@ -1473,6 +1493,7 @@ function hasProductRowEvidence(token: string): boolean {
 function parsePendingItemTokens(tokens: string[]): ItemLine | null {
   if (tokens.length < 3) return null;
   const rawLine = tokens.join(" ");
+  if (isAdministrativeOrTaxLine(rawLine)) return null;
   if (HEADER_LINE_PATTERNS.some((pattern) => pattern.test(rawLine))) return null;
   if (SECTION_WORD_TOKEN.test(rawLine)) return null;
   if (DANFE_SERIAL_STOP.test(rawLine)) return null;
@@ -1485,7 +1506,10 @@ function parsePendingItemTokens(tokens: string[]): ItemLine | null {
     index = Number(tokens[0]);
     code = tokens[1];
     descriptionFrom = 2;
-  } else if (ITEM_CODE_NO_INDEX_RE.test(tokens[0] ?? "")) {
+  } else if (
+    ITEM_CODE_NO_INDEX_RE.test(tokens[0] ?? "") ||
+    shortCodeWithDescription(tokens)
+  ) {
     code = tokens[0];
     descriptionFrom = 1;
   } else {
@@ -1746,6 +1770,17 @@ interface SectionLabelMatch {
   end: number;
 }
 
+/**
+ * Linha com evidência textual de transportadora mesmo quando o rótulo
+ * "TRANSPORTADOR" não foi lido pelo OCR (ex.: "ALFA TRANSPORTES EIRELI.
+ * 0 - EMITENTE 19.559.985/0001-18"). O CNPJ dessa linha nunca pode ser
+ * atribuído ao destinatário.
+ */
+const TRANSPORTER_LINE_HINT =
+  /\b(?:TRANSPORTADORA|TRANSPORTES|REDESPACHO)\b/i;
+const TRANSPORTER_LINE_STRONG =
+  /(?:\b(?:TRANSPORTADORA|TRANSPORTES)\b.*(?:0\s*[-–]\s*EMITENTE|FRETE\s+POR\s+CONTA)|(?:0\s*[-–]\s*EMITENTE|FRETE\s+POR\s+CONTA).*\b(?:TRANSPORTADORA|TRANSPORTES)\b|REDESPACHO)/i;
+
 function sectionLabelMatch(line: string): SectionLabelMatch | undefined {
   for (const { key, re } of SECTION_PATTERNS) {
     const found = line.match(re);
@@ -1902,7 +1937,9 @@ const EDGE_RESIDUE_RE =
   /^[\])}>|"'`´^~*#%&@!?:;<=.,\\/-]+|[\])}>|"'`´^~*#%&@!?:;<=.,\\/-]+$/g;
 
 function stripEdgeResidue(token: string): string {
-  return token.replace(EDGE_RESIDUE_RE, "");
+  // Colchetes/parênteses/chaves abertos nas bordas (ex.: "[UN" do OCR) são
+  // pontuação residual: removê-los reconhece a unidade sem alterar valores.
+  return token.replace(/^[[({]+/, "").replace(EDGE_RESIDUE_RE, "");
 }
 
 /**
@@ -2339,10 +2376,12 @@ function findHeaderEmissionDate(
     const day = Number(m[1]);
     const month = Number(m[2]);
     const rawYear = m[3];
-    let completeYear = true;
     let year = key.year;
     if (rawYear === undefined) {
-      completeYear = false; // só dia/mês no documento
+      // Só dia/mês no documento: sem ano legível não há evidência suficiente
+      // da data completa — não inventar o ano a partir da chave.
+      dateRe.lastIndex = m.index + 1;
+      continue;
     } else if (rawYear.length >= 4) {
       year = Number(rawYear);
     } else if (rawYear.length === 2) {
@@ -2358,7 +2397,7 @@ function findHeaderEmissionDate(
       dateRe.lastIndex = m.index + 1; // não deixa uma leitura parcial cobrir a boa
       continue;
     }
-    return { value, completeYear };
+    return { value, completeYear: true };
   }
   return undefined;
 }
@@ -2539,6 +2578,10 @@ function collectTotalCandidates(lines: string[]): TotalCandidate[] {
     }
 
     const rest = line.slice((match.index ?? 0) + match[0].length);
+    // Bloco tributário nunca fornece total da nota/produtos: "valor total
+    // aproximado dos tributos" e bases de PIS/COFINS/ICMS não são totais.
+    const taxContext = `${beforeLabel} ${label} ${rest.slice(0, 60)}`;
+    if (priority !== 2 && TAX_CONTEXT_RE.test(taxContext)) continue;
     const sameLineValues = readMoneyTokens(rest);
     if (sameLineValues.length > 0) {
       sameLineValues.forEach((value, tokenIndex) => {
@@ -3061,6 +3104,7 @@ function extractItems(
 
   for (let position = 0; position < lines.length; position++) {
     const line = lines[position];
+    if (isAdministrativeOrTaxLine(line)) continue;
     const tokens = splitItemTokens(line);
     let parsed =
       parseItemTokens(tokens) ??
@@ -3299,7 +3343,11 @@ export function itemsLookLikeOcrTwin(a: DanfeItem, b: DanfeItem): boolean {
     descriptionsA.some((left) =>
       descriptionsB.some((right) => descriptionSimilarity(left, right) >= 0.88)
     ) && (sameCode || sameFiscalColumns);
-  if (!exactDescription && !closeOcrDescription) return false;
+  // Código confirmado pelas DUAS fontes identifica a mesma linha mesmo quando
+  // a descrição diverge por ruído de OCR. A divergência de descrição é
+  // sinalizada em dedupeOcrTwins para conferência manual — nunca apaga o item
+  // nem o código comum.
+  if (!exactDescription && !closeOcrDescription && !sameCode) return false;
 
   if (!(a.totalValue > 0) || !sameMoney(a.totalValue, b.totalValue)) return false;
   // Campo NÃO LIDO por uma das fontes não é conflito — é ausência de leitura.
@@ -3358,12 +3406,12 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
     const canonicalVariants = new Set(uniqueDescriptionVariants.map(canonicalDescription));
     const descriptionConflict = canonicalVariants.size > 1;
     if (descriptionConflict) {
-      // Não escolhe uma grafia OCR arbitrária como se fosse o nome correto.
-      // Mantém todas as alternativas para deduplicar fontes adicionais e exige
-      // correção humana no campo de descrição da conferência.
-      twin.code = "";
+      // Preserva o código confirmado pelas leituras e mantém todas as
+      // alternativas de descrição para deduplicar fontes adicionais. A
+      // divergência exige conferência manual, mas não apaga o item nem o
+      // código comum às duas fontes.
       twin.ocrCodeVariants = codeVariants;
-      twin.description = "";
+      if (!twin.description) twin.description = item.description;
       twin.ocrDescriptionVariants = uniqueDescriptionVariants;
     } else if (item.description.length > twin.description.length) {
       twin.description = item.description;
@@ -3544,9 +3592,19 @@ export function parseDanfeText(
     transportador: [],
     expedidor: [],
   };
-  let section: SectionKey = "emitente";
+  let section: SectionKey | undefined = "emitente";
+  let previousSource: string | undefined;
 
   lines.forEach((line, index) => {
+    const lineSource = sources?.[index];
+    if (sources && lineSource !== previousSource) {
+      // Nova fonte OCR (página × região): o contexto da última seção lida em
+      // outra fonte NUNCA é transportado. Só um rótulo explícito nesta fonte
+      // (ou evidência forte de transportadora) define a seção.
+      if (previousSource !== undefined) section = undefined;
+      previousSource = lineSource;
+    }
+
     const label = sectionLabelMatch(line);
     if (label) {
       section = label.key;
@@ -3568,6 +3626,15 @@ export function parseDanfeText(
         } else sections[section]._pendingNameReason = evaluation.reason;
       }
     }
+
+    // Evidência forte de transportadora prevalece mesmo quando o CNPJ do
+    // destinatário já foi lido. Não depende do estado anterior do campo.
+    if (TRANSPORTER_LINE_STRONG.test(line)) {
+      section = "transportador";
+    }
+    // Sem seção explícita nesta fonte, a linha não é atribuída a nenhuma parte
+    // (evita herdar destinatário/transportador da fonte anterior).
+    if (!section) return;
 
     const data = sections[section];
     sectionIndexes[section].push(index);
@@ -3763,6 +3830,7 @@ export function parseDanfeText(
     );
     const unclaimed = new Map<string, { formatted: string; indexes: number[] }>();
     lines.forEach((line, index) => {
+      if (TRANSPORTER_LINE_HINT.test(line)) return;
       for (const candidate of findCnpjCandidates(line)) {
         const digits = digitsFromOcr(candidate.raw);
         if (claimed.has(digits)) continue;
@@ -3770,22 +3838,22 @@ export function parseDanfeText(
         entry.indexes.push(index);
         unclaimed.set(digits, entry);
       }
-    });      if (unclaimed.size === 1) {
+    });
+    if (unclaimed.size === 1) {
       const [only] = [...unclaimed.values()];
-      sections.destinatario.cnpj = only.formatted;
-      notes.receiverCnpj =
-        "Sem rótulo de seção no OCR: destinatário identificado por exclusão (único CNPJ válido não atribuído a emitente/transportador/expedidor) — confirme visualmente.";
-      confidence.receiverCnpj = 60;
-
-      // Tenta achar um nome sustentável nas linhas vizinhas ao CNPJ do
-      // destinatário (priorizando recortes de região mais limpos).
+      // O nome vizinho é procurado na MESMA fonte OCR: linhas de outra fonte
+      // (página × região) não dão contexto ao CNPJ desta fonte.
+      const sameSourceNeighborhood = (index: number): string[] => {
+        const source = sources?.[index];
+        return [index, index - 1, index - 2]
+          .filter((i) => i >= 0 && (!sources || sources[i] === source))
+          .map((i) => lines[i])
+          .filter((line): line is string => Boolean(line));
+      };
       let nameCandidate: string | undefined;
       let nameEvaluation: PartyNameEvaluation | undefined;
       for (const index of [...only.indexes].reverse()) {
-        const neighborhood = [lines[index - 1], lines[index - 2], lines[index]].filter(
-          (line): line is string => Boolean(line),
-        );
-        const candidate = neighborhood
+        const candidate = sameSourceNeighborhood(index)
           .map((line) => candidateNameFromLine(line))
           .find((name): name is string => Boolean(name));
         if (candidate) {
@@ -3801,26 +3869,36 @@ export function parseDanfeText(
         }
       }
 
-      if (nameCandidate && nameEvaluation?.approved) {
-        sections.destinatario.name = nameCandidate.trim();
-        sections.destinatario._pendingNameReason = undefined;
-        notes.receiverName =
-          "Razão social vizinha ao CNPJ do destinatário (sem rótulo de seção) — confirme visualmente.";
-        confidence.receiverName = 60;
-      } else if (nameCandidate && nameEvaluation?.approved === false) {
-        // nome vizinho rejeitado: o destinatário tem CNPJ mas razão social
-        // pendente — NUNCA use o ruído como se fosse a parte.
-        sections.destinatario._pendingNameReason = nameEvaluation.reason;
-        notes.receiverName =
-          `Razão social do destinatário ${nameEvaluation?.reason ?? "não identificada"} — confira na conferência.`;
-      } else {
-        // sem nome vizinho legível: o destinatário tem CNPJ mas razão social
-        // pendente de conferência manual. Sinaliza para a interface que o nome
-        // ficou pendente (mesmo sem um candidato específico rejeitado).
-        sections.destinatario._pendingNameReason =
-          "sem nome vizinho legível ao CNPJ do destinatário — pendente de conferência";
-        notes.receiverName =
-          "Sem rótulo de seção no OCR e sem nome vizinho legível ao CNPJ do destinatário — razão social pendente de conferência.";
+      // Em fonte OCR conhecida, um CNPJ isolado sem nome vizinho na mesma
+      // fonte não é atribuído por exclusão — evita que o CNPJ da transportadora
+      // vire destinatário ao trocar de fonte. O campo fica pendente.
+      if (!sources || nameCandidate) {
+        sections.destinatario.cnpj = only.formatted;
+        notes.receiverCnpj =
+          "Sem rótulo de seção no OCR: destinatário identificado por exclusão (único CNPJ válido não atribuído a emitente/transportador/expedidor) — confirme visualmente.";
+        confidence.receiverCnpj = 60;
+
+        if (nameCandidate && nameEvaluation?.approved) {
+          sections.destinatario.name = nameCandidate.trim();
+          sections.destinatario._pendingNameReason = undefined;
+          notes.receiverName =
+            "Razão social vizinha ao CNPJ do destinatário (sem rótulo de seção) — confirme visualmente.";
+          confidence.receiverName = 60;
+        } else if (nameCandidate && nameEvaluation?.approved === false) {
+          // nome vizinho rejeitado: o destinatário tem CNPJ mas razão social
+          // pendente — NUNCA use o ruído como se fosse a parte.
+          sections.destinatario._pendingNameReason = nameEvaluation.reason;
+          notes.receiverName =
+            `Razão social do destinatário ${nameEvaluation?.reason ?? "não identificada"} — confira na conferência.`;
+        } else {
+          // sem nome vizinho legível: o destinatário tem CNPJ mas razão social
+          // pendente de conferência manual. Sinaliza para a interface que o nome
+          // ficou pendente (mesmo sem um candidato específico rejeitado).
+          sections.destinatario._pendingNameReason =
+            "sem nome vizinho legível ao CNPJ do destinatário — pendente de conferência";
+          notes.receiverName =
+            "Sem rótulo de seção no OCR e sem nome vizinho legível ao CNPJ do destinatário — razão social pendente de conferência.";
+        }
       }
     }
   }
@@ -3966,6 +4044,26 @@ type EmissionResult = { value?: string; note?: string };
       "CNPJ do destinatário ambíguo: coincide com o CNPJ do emitente, mas o documento apresenta CNPJs distintos — confira a seção DESTINATÁRIO/REMETENTE.";
     notes.receiverName =
       "Razão social do destinatário pendente: ambiguidade entre emitente e destinatário — confira a seção DESTINATÁRIO/REMETENTE.";
+    confidence.receiverCnpj = 0;
+  }
+
+  // O CNPJ da transportadora JAMAIS pode ser atribuído ao destinatário, mesmo
+  // sendo matematicamente válido. Se as duas seções acabaram com o mesmo CNPJ
+  // (OCR levou a linha da transportadora para o bloco do destinatário), o
+  // destinatário fica PENDENTE de nova análise/conferência.
+  if (
+    receiver.cnpj &&
+    transporter.cnpj &&
+    digitsFromOcr(receiver.cnpj) === digitsFromOcr(transporter.cnpj)
+  ) {
+    receiver.cnpj = undefined;
+    receiver.name = undefined;
+    receiver._pendingNameReason =
+      "CNPJ do destinatário coincide com o do transportador — pendente de conferência";
+    notes.receiverCnpj =
+      "CNPJ do destinatário ambíguo: coincide com o CNPJ do transportador — confira a seção DESTINATÁRIO/REMETENTE.";
+    notes.receiverName =
+      "Razão social do destinatário pendente: CNPJ coincide com o transportador — confira a seção DESTINATÁRIO/REMETENTE.";
     confidence.receiverCnpj = 0;
   }
 

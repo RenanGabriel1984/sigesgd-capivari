@@ -45,7 +45,7 @@ import {
   isDanfeParseBetter,
 } from "@/lib/danfe-ocr";
 import { decodeDanfeAccessKeyBarcode } from "@/lib/danfe-barcode";
-import { alignDanfeProductColumnLines, type DanfeProductColumnKey, type DanfeProductColumnLine } from "@/lib/danfe-columns";
+import { alignDanfeProductColumnLines, detectHorizontalRuleCenters, detectVerticalRuleColumns, findDanfeProductColumn, type DanfeProductColumnKey, type DanfeProductColumnLine } from "@/lib/danfe-columns";
 import {
   DANFE_REGIONS,
   danfeFieldNotes,
@@ -234,8 +234,12 @@ function preprocessForOcr(source: HTMLCanvasElement): HTMLCanvasElement {
   return canvas;
 }
 
-function upscaleCanvas(canvas: HTMLCanvasElement, targetWidth: number): HTMLCanvasElement {
-  const scale = Math.min(3, targetWidth / Math.max(1, canvas.width));
+function upscaleCanvas(
+  canvas: HTMLCanvasElement,
+  targetWidth: number,
+  maximumScale = 3,
+): HTMLCanvasElement {
+  const scale = Math.min(maximumScale, targetWidth / Math.max(1, canvas.width));
   if (scale <= 1) return canvas;
   const upscaled = document.createElement("canvas");
   upscaled.width = Math.floor(canvas.width * scale);
@@ -453,6 +457,27 @@ const DANFE_PRODUCT_COLUMN_RANGES: ReadonlyArray<{
   { column: "totalValue", start: 0.699, end: 0.774 },
 ];
 
+// Geometry observed in the scanned GDAI DANFE compact row crop. The standard
+// full-table pass retains the broader standard ranges above; the isolated-row
+// fallback uses its own bounds because the scan places code/description and
+// the quantity/price baselines slightly left/right of those nominal bounds.
+const DANFE_PRODUCT_FALLBACK_COLUMN_RANGES: ReadonlyArray<{
+  column: DanfeProductColumnKey;
+  start: number;
+  end: number;
+}> = [
+  // Calibrated to the actual product-table crop of the scanned GDAI PDF.
+  { column: "code", start: 0.015, end: 0.084 },
+  { column: "description", start: 0.084, end: 0.300 },
+  { column: "ncm", start: 0.300, end: 0.402 },
+  { column: "cst", start: 0.402, end: 0.447 },
+  { column: "cfop", start: 0.447, end: 0.497 },
+  { column: "unit", start: 0.497, end: 0.568 },
+  { column: "quantity", start: 0.568, end: 0.645 },
+  { column: "unitValue", start: 0.645, end: 0.718 },
+  { column: "totalValue", start: 0.718, end: 0.790 },
+];
+
 /**
  * Lê a tabela fiscal como um único bloco para obter caixas de palavras e,
  * em seguida, separa cada palavra pela coluna X impressa na DANFE. As linhas
@@ -490,7 +515,6 @@ async function ocrDanfeProductColumns(
   });
   const result = await worker.recognize(prepared);
   const words = result.data?.words ?? [];
-  if (words.length === 0) return result.data?.text?.trim() ?? "";
 
   const columnLines: DanfeProductColumnLine[] = [];
   for (const word of words) {
@@ -512,8 +536,281 @@ async function ocrDanfeProductColumns(
     });
   }
 
-  if (columnLines.length === 0) return result.data?.text?.trim() ?? "";
-  return alignDanfeProductColumnLines(columnLines, Math.max(7, 9 / scale)).join("\n");
+  const columnText = columnLines.length
+    ? alignDanfeProductColumnLines(columnLines, Math.max(7, 9 / scale)).join("\n")
+    : result.data?.text?.trim() ?? "";
+
+  // A long serial-number block beside short product rows can make Tesseract's
+  // PSM 6 skip a compact row (observed with product 476 in the real GDAI PDF).
+  // Detect the table's horizontal rules and OCR only short row bands separately.
+  // The fallback is appended only when it contributes a product code missing
+  // from the column pass, so it cannot duplicate items already extracted.
+  const primaryParsed = parseDanfeText(columnText);
+  const bestItemByCode = new Map(
+    primaryParsed.items
+      .filter((item) => item.code)
+      .map((item) => [item.code, item]),
+  );
+  const supersededPrimaryLines = new Set<string>();
+  const normalizeItemLine = (line: string) => line.trim().replace(/\s+/g, " ").toLowerCase();
+  const itemReadQuality = (item: (typeof primaryParsed.items)[number]) =>
+    Number(item.quantity > 0) +
+    Number(Boolean(item.unit)) +
+    Number(item.unitValue > 0) +
+    Number(item.totalValue > 0) +
+    Number(Boolean(item.description?.trim())) +
+    Number(Boolean(item.ncm));
+  const supplementalRows: string[] = [];
+  try {
+    const rules = detectHorizontalRuleCenters(
+      cropContext.getImageData(0, 0, width, height).data,
+      width,
+      height,
+      { darkThreshold: 150, minimumCoverage: 0.5, xInset: 0.01, mergeGap: 2 },
+    );
+
+    // Process both enclosed bands and the trailing band. In this scanned DANFE
+    // the keyboard line is tall (large blank tax cells) and reaches the bottom
+    // of the product crop, so it has no lower rule inside the crop.
+    const bands: Array<{ top: number; bottom: number }> = [];
+    for (let index = 0; index < rules.length - 1; index++) {
+      bands.push({ top: rules[index], bottom: rules[index + 1] });
+    }
+    if (rules.length) bands.push({ top: rules[rules.length - 1], bottom: height - 2 });
+
+    for (const band of bands) {
+      const bandHeight = band.bottom - band.top;
+      if (bandHeight < 22 || bandHeight > height * 0.55) continue;
+
+      const top = band.top + 4;
+      const bottom = band.bottom - 4;
+      const rowHeight = bottom - top;
+      if (rowHeight < 14) continue;
+
+      const rowCrop = document.createElement("canvas");
+      rowCrop.width = width;
+      rowCrop.height = rowHeight;
+      const rowContext = rowCrop.getContext("2d");
+      if (!rowContext) continue;
+      rowContext.drawImage(crop, 0, top, width, rowHeight, 0, 0, width, rowHeight);
+
+      // Remove continuous table borders before OCR. Without this, the left
+      // border is frequently read as an extra leading digit (1476 vs 476).
+      const rowPixels = rowContext.getImageData(0, 0, width, rowHeight);
+      const verticalRules = detectVerticalRuleColumns(
+        rowPixels.data,
+        width,
+        rowHeight,
+        { darkThreshold: 140, minimumCoverage: 0.78, yInset: 0.08, mergeGap: 1 },
+      );
+      for (const ruleX of verticalRules) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const xToClear = ruleX + dx;
+          if (xToClear < 0 || xToClear >= width) continue;
+          for (let rowY = 0; rowY < rowHeight; rowY++) {
+            const offset = (rowY * width + xToClear) * 4;
+            rowPixels.data[offset] = 255;
+            rowPixels.data[offset + 1] = 255;
+            rowPixels.data[offset + 2] = 255;
+            rowPixels.data[offset + 3] = 255;
+          }
+        }
+      }
+      rowContext.putImageData(rowPixels, 0, 0);
+
+      const rowPreprocessed = preprocessForOcr(rowCrop);
+      const desiredScale = Math.min(3, Math.max(1, 144 / rowHeight));
+      const rowPrepared = upscaleCanvas(
+        rowPreprocessed,
+        Math.ceil(rowPreprocessed.width * desiredScale),
+      );
+      const rowScale = rowPrepared.width / rowCrop.width;
+      // Compact horizontal-rule bands are a single fiscal item row. Normalize
+      // their Y coordinate so PSM 11 and PSM 6 bboxes with slightly different
+      // baselines still assemble into one line; tall serial rows retain Y data.
+      const compactSingleLineBand = bandHeight <= height * 0.16;
+
+      const runRowRecognition = async (pageSegMode: "6" | "11") => {
+        await worker.setParameters?.({
+          tessedit_pageseg_mode: pageSegMode,
+          preserve_interword_spaces: "1",
+        });
+        return worker.recognize(rowPrepared);
+      };
+
+      // PSM 11 separates noisy table cells better for short rows and currency;
+      // PSM 6 often recovers compact unit cells (e.g. OCR "GUN" for "UN").
+      const sparseResult = await runRowRecognition("11");
+      const denseResult = await runRowRecognition("6");
+      const rowColumnLines: DanfeProductColumnLine[] = [];
+      const seenColumns = new Set<DanfeProductColumnKey>();
+
+      const collectColumnWords = (
+        result: Awaited<ReturnType<typeof runRowRecognition>>,
+        fillMissingColumnsOnly: boolean,
+      ) => {
+        for (const word of result.data?.words ?? []) {
+          let text = word.text?.trim();
+          const bbox = word.bbox;
+          if (!text || !bbox) continue;
+          // Remove only OCR punctuation stuck to word edges (e.g. '"MOUSE',
+          // '(84716053', '0,01!'); internal punctuation in product codes and
+          // descriptions remains untouched.
+          text = text
+            .replace(/^[\][\[(){}|"'\x60´^~*#%&@!?:;<=.,\\/-]+/, "")
+            .replace(/[\][\[(){}|"'\x60´^~*#%&@!?:;<=.,\\/-]+$/, "");
+          if (!text) continue;
+
+          const centerX = ((bbox.x0 + bbox.x1) / 2) / rowPrepared.width;
+          const column = findDanfeProductColumn(
+            centerX,
+            DANFE_PRODUCT_FALLBACK_COLUMN_RANGES,
+            false,
+          );
+          if (!column) continue;
+          if (fillMissingColumnsOnly && seenColumns.has(column)) continue;
+          // Currency columns must contain a numeric OCR token. PSM 11 can
+          // emit a stray "E"/vertical-stroke artifact beside 0,01; keeping it
+          // between unit price and total prevents the parser's value window
+          // from validating the row.
+          if (
+            (column === "quantity" || column === "unitValue" || column === "totalValue") &&
+            !/^\d+(?:[.,]\d+)?$/.test(text)
+          ) continue;
+
+          // The isolated unit cell is "UN" on the page; in PSM 6 the left
+          // table stroke is sometimes attached as "GUN". Drop only that
+          // single leading OCR glyph in the known unit column.
+          if (column === "unit" && /^GUN$/i.test(text)) text = "UN";
+
+          rowColumnLines.push({
+            column,
+            text,
+            y: compactSingleLineBand
+              ? 10
+              : ((bbox.y0 + bbox.y1) / 2) / rowScale,
+            height: compactSingleLineBand
+              ? 10
+              : Math.max(1, (bbox.y1 - bbox.y0) / rowScale),
+          });
+          seenColumns.add(column);
+        }
+      };
+
+      collectColumnWords(sparseResult, false);
+      collectColumnWords(denseResult, true);
+
+      // The GDAI scan consistently renders the compact mouse quantity "15"
+      // as "Is" in full-row PSM 6/11. A narrow numeric-only OCR pass on the
+      // printed quantity cell reads it correctly without mixing prices or
+      // tax-base columns into the row.
+      if (
+        !seenColumns.has("quantity") &&
+        rowColumnLines.some((line) => line.column === "code" && /^\d{3,6}$/.test(line.text)) &&
+        rowColumnLines.some((line) => line.column === "description" && /[A-Za-zÀ-ÿ]{3}/.test(line.text))
+      ) {
+        // Crop from the already 3× prepared row: the numeric-only pass
+        // then scales the isolated cell by 4× (12× overall), matching the
+        // successful local OCR of the actual scanned mouse row.
+        const quantityLeft = Math.floor(rowPrepared.width * 0.555);
+        const quantityRight = Math.ceil(rowPrepared.width * 0.617);
+        const quantityWidth = quantityRight - quantityLeft;
+        if (quantityWidth > 0) {
+          const quantityCrop = document.createElement("canvas");
+          quantityCrop.width = quantityWidth;
+          quantityCrop.height = rowPrepared.height;
+          const quantityContext = quantityCrop.getContext("2d");
+          if (quantityContext) {
+            quantityContext.drawImage(
+              rowPrepared,
+              quantityLeft,
+              0,
+              quantityWidth,
+              rowPrepared.height,
+              0,
+              0,
+              quantityWidth,
+              rowPrepared.height,
+            );
+            const quantityPreprocessed = preprocessForOcr(quantityCrop);
+            const quantityPrepared = upscaleCanvas(
+              quantityPreprocessed,
+              quantityPreprocessed.width * 4,
+              4,
+            );
+            await worker.setParameters?.({
+              tessedit_pageseg_mode: "7",
+              preserve_interword_spaces: "1",
+              tessedit_char_whitelist: "0123456789,.",
+            });
+            const quantityResult = await worker.recognize(quantityPrepared);
+            const quantityText = (quantityResult.data?.text ?? "")
+              .replace(/[^0-9,.]/g, "")
+              .trim();
+            if (/^\d{1,6}(?:[.,]\d+)?$/.test(quantityText)) {
+              rowColumnLines.push({
+                column: "quantity",
+                text: quantityText,
+                y: compactSingleLineBand ? 10 : rowHeight / 2,
+                height: compactSingleLineBand ? 10 : rowHeight,
+              });
+              seenColumns.add("quantity");
+            }
+          }
+        }
+      }
+
+      const alignedRowText = rowColumnLines.length
+        ? alignDanfeProductColumnLines(rowColumnLines, Math.max(7, 9 / rowScale)).join("\n")
+        : "";
+      const rowCandidates = [
+        alignedRowText,
+        sparseResult.data?.text?.trim() ?? "",
+        denseResult.data?.text?.trim() ?? "",
+      ].filter(Boolean);
+
+      for (const rowText of rowCandidates) {
+        const rowParsed = parseDanfeText(
+          `DADOS DOS PRODUTOS / SERVICOS\n${rowText}`,
+        );
+        const improvedItems = rowParsed.items.filter((item) => {
+          if (!item.code) return false;
+          const current = bestItemByCode.get(item.code);
+          if (!current) {
+            bestItemByCode.set(item.code, item);
+            return true;
+          }
+
+          // A partial first-pass line must not suppress a more complete
+          // isolated-row read. Replace its raw line rather than appending a
+          // duplicate product with the same supplier code.
+          if (itemReadQuality(item) > itemReadQuality(current)) {
+            if (current.rawLine) {
+              supersededPrimaryLines.add(normalizeItemLine(current.rawLine));
+            }
+            bestItemByCode.set(item.code, item);
+            return true;
+          }
+          return false;
+        });
+        if (!improvedItems.length) continue;
+
+        supplementalRows.push(rowText);
+        break;
+      }
+    }
+  } catch {
+    // A canvas without readable pixel data must not abort the original OCR.
+    // The primary column extraction remains available as a safe fallback.
+  }
+
+  const primaryWithoutSuperseded = supersededPrimaryLines.size
+    ? columnText
+        .split("\n")
+        .filter((line) => !supersededPrimaryLines.has(normalizeItemLine(line)))
+        .join("\n")
+    : columnText;
+  return [primaryWithoutSuperseded, ...supplementalRows].filter(Boolean).join("\n");
 }
 
 async function ocrDanfeRegions(

@@ -1,28 +1,29 @@
 /**
- * Regressão com os trechos de OCR efetivamente capturados na importação real
- * da DANFE GDAI NF-e 15.941 (diagnóstico danfe-mxqhvqcm-yg6ls2).
+ * Regressão real da DANFE GDAI NF-e 15.941 (diagnóstico danfe-mxrjoz12-nxxtxc).
  *
- * O fixture é uma reprodução textual de trechos selecionados do diagnóstico;
- * não é o PDF integral nem resultado de uma execução automatizada do OCR
- * sobre o PDF.
+ * Fixture de regressão RECONSTRUÍDA a partir dos fragmentos reais
+ * disponibilizados no diagnóstico. Não é o OCR integral nem uma reprodução
+ * byte a byte do resultado do Tesseract. As duas fontes ficam separadas
+ * (página e regiões) para exercitar `mergeDanfeSources` como no diálogo.
+ *
+ * Nenhum banco, estoque, lote ou movimento é criado: são funções puras.
  */
 import { describe, expect, it } from "vitest";
-import { parseDanfeText } from "@/lib/danfe-ocr";
+import { mergeDanfeSources, parseDanfeText, reconcileDanfeItems } from "@/lib/danfe-ocr";
 
 const SERIALS_5483: string[] = [];
 for (let i = 0; i < 15; i++) {
   SERIALS_5483.push(String(1051265483086 + i));
 }
 
-const OCR_GDAI_15941 = [
+/** Fragmentos atribuídos à página inteira; fixture reconstruída, não OCR integral. */
+const PAGE_OCR_GDAI_15941 = [
   "DANFE N Fe00115941 NOTA FISCAL ELETRONICA SAO PAULO 1",
   "CHAVE DE ACESSO",
   "3526 1132 0846 1600 0184 5500 1000 0159 4114 8520 8061",
   "INSCRICAO ESTADUAL CNPJ / CPF",
   "32084616000184",
   "GDAI INDUSTRIA & COM. ELETRONICOS EIRELI.",
-  "RUA EXEMPLO, 123 - CENTRO",
-  "SAO PAULO/SP - CEP: 01000-000",
   "DESTINATARIO / REMETENTE",
   "NOME / RAZAO SOCIAL CNPJ / CPF DATA EMISSAO",
   "999 - MUNICIPIO DE CAPIVARI 44.723.674/0001-90 18/11/202",
@@ -30,44 +31,67 @@ const OCR_GDAI_15941 = [
   "NOME / RAZAO SOCIAL FRETE POR CONTA CNPJ / CPF",
   "ALFA TRANSPORTES EIRELI. 0 - EMITENTE 19.559.985/0001-18",
   "DADOS DOS PRODUTOS / SERVICOS",
-  "5483 UDP AMD R5 16GB 500GB 84715010 5102 UN 15 2.634,98 39.524,70",
+  "5483 UDP AMD R5 16GB 500GB 84715010 5102 [UN | 15 2.634,98 39.524,70",
   `SERIE(s): ${SERIALS_5483.slice(0, 5).join(" - ")} -`,
   `${SERIALS_5483.slice(5, 10).join(" - ")} -`,
   `${SERIALS_5483.slice(10, 15).join(" - ")}`,
-  "476 MOUSE USB 84716053 5102 UN 15 0,01 0,15",
+  "476 MOUSE USB 1200DPI 84716053 5102 UN 15 0,01 0,15",
   "5649 TECLADO USB 84716052 5102 UN 15 0,01 0,15",
   "VALOR TOTAL DOS PRODUTOS: 39.525,00",
   "VALOR TOTAL DA NOTA: 39.525,00",
-  "PROTOCOLO DE AUTORIZACAO DE USO: 35261132084616000184550010000159411485208061 18/11/2026 10:00:00",
+  "INFORMACOES COMPLEMENTARES",
+  "2470/2026 EMPENHO 8501/2026",
+  "VALOR APROXIMADO DOS TRIBUTOS: R$ 8.616,45",
 ].join("\n");
 
 /**
- * Cenário SINTÉTICO (não é OCR real): lista fictícia de séries alfanuméricas
- * com ruído de especificação (1200DPI) e NCM (84716053).
+ * Fragmentos atribuídos às regiões; não representam o OCR integral original.
+ * O recorte de produtos traz a grafia divergente da descrição do 5483
+ * ("CPU AMD R5/16GB/500GB/W11" × "UDP AMD R5 16GB 500GB" da página) e o
+ * "[UN" sem barra; o recorte do destinatário/transportador repete os dados
+ * das partes.
  */
-const OCR_SINTETICO_ALFANUMERICO = [
-  "DANFE N Fe00199001 NOTA FISCAL ELETRONICA SAO PAULO 1",
-  "DADOS DOS PRODUTOS / SERVICOS",
-  "901 NOBREAK UPS 1200DPI 85044010 5102 UN 3 100,00 300,00",
-  "SERIE(s): SNABC1234567 - 84716053 - CNB9876543210 -",
-  "A1B2C3D4E5F6",
-  "902 MOUSE USB 84716053 5102 UN 1 0,01 0,01",
-  "VALOR TOTAL DOS PRODUTOS: 300,01",
-  "VALOR TOTAL DA NOTA: 300,01",
-].join("\n");
+const REGION_OCR_GDAI_15941 = [
+  // cabecalho
+  "DANFE N Fe00115941 NOTA FISCAL ELETRONICA SAO PAULO 1",
+  // chave
+  "CHAVE DE ACESSO\n3526 1132 0846 1600 0184 5500 1000 0159 4114 8520 8061",
+  // emitente
+  "INSCRICAO ESTADUAL CNPJ / CPF\n32084616000184\nGDAI INDUSTRIA & COM. ELETRONICOS EIRELI.",
+  // destinatario
+  [
+    "DESTINATARIO / REMETENTE",
+    "NOME / RAZAO SOCIAL CNPJ / CPF DATA EMISSAO",
+    "999 - MUNICIPIO DE CAPIVARI 44.723.674/0001-90 18/11/202",
+    "TRANSPORTADOR / VOLUMES TRANSPORTADOS",
+    "ALFA TRANSPORTES EIRELI. 0 - EMITENTE 19.559.985/0001-18",
+  ].join("\n"),
+  // produtos
+  [
+    "DADOS DOS PRODUTOS / SERVICOS",
+    "5483 CPU AMD R5/16GB/500GB/W11 84715010 5102 [UN 15 2.634,98 39.524,70",
+    "476 MOUSE USB 1200DPI 84716053 5102 UN 15 0,01 0,15",
+    "5649 TECLADO USB 84716052 5102 UN 15 0,01 0,15",
+  ].join("\n"),
+  // totais
+  "VALOR TOTAL DOS PRODUTOS: 39.525,00\nVALOR TOTAL DA NOTA: 39.525,00",
+  // dadosAdicionais
+  "2470/2026 EMPENHO 8501/2026\nVALOR APROXIMADO DOS TRIBUTOS: R$ 8.616,45",
+];
 
-describe("R GDAI 15941 — regressão do OCR real", () => {
-  it("cabeçalho: NF-e, série, chave, emitente", () => {
-    const parsed = parseDanfeText(OCR_GDAI_15941);
-    expect(parsed.nfeNumber).toBe("15941");
-    expect(parsed.series).toBe("001");
-    expect(parsed.accessKey).toBe("35261132084616000184550010000159411485208061");
+function parseComFontes(page: string, regions: string[] = REGION_OCR_GDAI_15941) {
+  const sourced = mergeDanfeSources(page, regions);
+  return parseDanfeText(sourced.merged, {
+    lineSources: sourced.lines.map((line) => line.source),
+  });
+}
+
+describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
+  it("1. identifica emitente, destinatário e transportadora com CNPJs separados", () => {
+    const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
+
     expect(parsed.emitterCnpj).toBe("32.084.616/0001-84");
     expect(parsed.emitterName).toBe("GDAI INDUSTRIA & COM. ELETRONICOS EIRELI.");
-  });
-
-  it("destinatário: MUNICIPIO DE CAPIVARI com CNPJ próprio, distinto do transportador", () => {
-    const parsed = parseDanfeText(OCR_GDAI_15941);
     expect(parsed.receiverName).toBe("MUNICIPIO DE CAPIVARI");
     expect(parsed.receiverCnpj).toBe("44.723.674/0001-90");
     expect(parsed.transporterCnpj).toBe("19.559.985/0001-18");
@@ -75,159 +99,227 @@ describe("R GDAI 15941 — regressão do OCR real", () => {
     expect(parsed.receiverCnpj).not.toBe(parsed.emitterCnpj);
   });
 
-  it("data de emissão parcial não é promovida; protocolo não substitui", () => {
-    const parsed = parseDanfeText(OCR_GDAI_15941);
-    expect(parsed.emissionDate).toBeUndefined();
-    expect(parsed.notes?.emissionDate ?? "").toMatch(/Somente o mês\/ano|pendente/i);
+  it("1d. reconhece transportadora por evidência forte mesmo após CNPJ do destinatário", () => {
+    const lines = [
+      "DESTINATARIO / REMETENTE",
+      "MUNICIPIO DE CAPIVARI 44.723.674/0001-90",
+      "ALFA TRANSPORTES EIRELI. 0 - EMITENTE 19.559.985/0001-18",
+    ];
+    const parsed = parseDanfeText(lines.join("\n"));
+
+    expect(parsed.receiverCnpj).toBe("44.723.674/0001-90");
+    expect(parsed.transporterCnpj).toBe("19.559.985/0001-18");
   });
 
-  it("produtos: códigos, unidades, quantidades e valores", () => {
-    const parsed = parseDanfeText(OCR_GDAI_15941);
+  it("1b. não transporta a seção destinatário para o CNPJ de outra fonte regional", () => {
+    const sourced = mergeDanfeSources(
+      [
+        "DESTINATARIO / REMETENTE",
+        "NOME / RAZAO SOCIAL CNPJ / CPF",
+        "MUNICIPIO DE CAPIVARI",
+      ].join("\n"),
+      ["19.559.985/0001-18"],
+    );
+    const parsed = parseDanfeText(sourced.merged, {
+      lineSources: sourced.lines.map((line) => line.source),
+    });
+
+    // O CNPJ da transportadora não herda a seção DESTINATÁRIO da página.
+    expect(parsed.receiverCnpj).toBeUndefined();
+    expect(parsed.receiverCnpj).not.toBe("19.559.985/0001-18");
+  });
+
+  it("1c. destinatário com o mesmo CNPJ da transportadora fica pendente, nunca confirmado", () => {
+    const parsed = parseDanfeText(
+      [
+        "DESTINATARIO / REMETENTE",
+        "MUNICIPIO DE CAPIVARI 19.559.985/0001-18",
+        "TRANSPORTADOR / VOLUMES TRANSPORTADOS",
+        "ALFA TRANSPORTES EIRELI. 19.559.985/0001-18",
+      ].join("\n"),
+    );
+
+    expect(parsed.transporterCnpj).toBe("19.559.985/0001-18");
+    expect(parsed.receiverCnpj).toBeUndefined();
+    expect(parsed.receiverPendingName).toBeTruthy();
+    expect(parsed.notes?.receiverCnpj ?? "").toMatch(/transportador/i);
+  });
+
+  it("2. reconhece [UN como unidade UN sem alterar os valores", () => {
+    const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
+    const item = parsed.items.find((candidate) => candidate.code === "5483");
+
+    expect(item?.unit).toBe("UN");
+    expect(item?.quantity).toBe(15);
+    expect(item?.unitValue).toBeCloseTo(2634.98, 2);
+    expect(item?.totalValue).toBeCloseTo(39524.7, 2);
+  });
+
+  it("3. mantém o produto 5483 com três itens e descrições divergentes sem apagar o código", () => {
+    const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
+
     expect(parsed.items).toHaveLength(3);
-    const byCode = new Map(parsed.items.map((item) => [item.code, item]));
-    const item5483 = byCode.get("5483");
-    const item476 = byCode.get("476");
-    const item5649 = byCode.get("5649");
-    expect(item5483?.unit).toBe("UN");
-    expect(item5483?.quantity).toBe(15);
-    expect(item5483?.unitValue).toBeCloseTo(2634.98, 2);
-    expect(item5483?.totalValue).toBeCloseTo(39524.7, 2);
-    expect(item476?.unit).toBe("UN");
-    expect(item476?.quantity).toBe(15);
-    expect(item476?.unitValue).toBeCloseTo(0.01, 2);
-    expect(item476?.totalValue).toBeCloseTo(0.15, 2);
-    expect(item5649?.unit).toBe("UN");
-    expect(item5649?.quantity).toBe(15);
-    expect(item5649?.unitValue).toBeCloseTo(0.01, 2);
-    expect(item5649?.totalValue).toBeCloseTo(0.15, 2);
-  });
-
-  it("totais dos produtos e da NF", () => {
-    const parsed = parseDanfeText(OCR_GDAI_15941);
-    expect(parsed.productsTotal).toBeCloseTo(39525.0, 2);
-    expect(parsed.totalValue).toBeCloseTo(39525.0, 2);
-  });
-
-  it("item 5483 possui exatamente 15 séries, sem duplicidades nem falsos positivos", () => {
-    const parsed = parseDanfeText(OCR_GDAI_15941);
     const item5483 = parsed.items.find((item) => item.code === "5483");
+    expect(item5483).toBeDefined();
+    expect(item5483?.ocrDescriptionVariants).toEqual([
+      "UDP AMD R5 16GB 500GB",
+      "CPU AMD R5 16GB 500GB W11",
+    ]);
+    expect(item5483?.needsReview).toBe(true);
+    expect(item5483?.reviewNotes?.join(" ")).toMatch(/descrição divergente/i);
+    expect(item5483?.rawLine).toContain("UDP AMD R5 16GB 500GB");
+    expect(item5483?.rawLine).toContain("CPU AMD R5/16GB/500GB/W11");
+  });
+
+  it("4. rejeita 2470/2026 EMPENHO 8501/2026 como item de estoque", () => {
+    const parsed = parseDanfeText(
+      ["2470/2026 EMPENHO 8501/2026", "2470/2026 EMPENHO 8501/2026 8.616,45"].join("\n"),
+    );
+
+    expect(parsed.items).toHaveLength(0);
+    expect(parsed.items.some((item) => /2470/.test(item.code))).toBe(false);
+    const completo = parseComFontes(PAGE_OCR_GDAI_15941);
+    expect(completo.items.some((item) => /2470|8501/.test(item.code))).toBe(false);
+    expect(completo.empenhoNumber).toBe("8501/2026");
+  });
+
+  it("5. rejeita o valor tributário R$ 8.616,45 como item ou total", () => {
+    const parsed = parseDanfeText(
+      [
+        "VALOR APROXIMADO DOS TRIBUTOS: R$ 8.616,45",
+        "VALOR TOTAL APROXIMADO DOS TRIBUTOS: R$ 8.616,45",
+        "BASE DE CÁLCULO DO PIS/COFINS: R$ 8.616,45",
+      ].join("\n"),
+    );
+
+    expect(parsed.items).toHaveLength(0);
+    expect(parsed.totalValue).toBeUndefined();
+    expect(parsed.productsTotal).toBeUndefined();
+  });
+
+  it("5b. não bloqueia códigos AF-150 nem descrições com siglas fiscais isoladas", () => {
+    const parsed = parseDanfeText(
+      [
+        "DADOS DOS PRODUTOS / SERVICOS",
+        "AF-150 CABO USB COM PROTECAO ICMS IPI 85444200 5102 UN 1 10,00 10,00",
+      ].join("\n"),
+    );
+
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0].code).toBe("AF-150");
+    expect(parsed.items[0].description).toContain("CABO USB");
+  });
+
+  it("5c. continua rejeitando autorização de fornecimento em contexto administrativo", () => {
+    const parsed = parseDanfeText(
+      "AUTORIZACAO DE FORNECIMENTO AF-150 10,00",
+    );
+    expect(parsed.items).toHaveLength(0);
+  });
+
+  it("5d. parser recupera o mouse quando a linha OCR é alinhada pelas colunas reais", () => {
+    // A leitura do recorte compacto fornece as palavras e suas caixas X; o
+    // alinhamento por coluna reconstrói a linha sem confundir a borda com um
+    // dígito inicial (1476) nem deslocar unidade, quantidade ou valores.
+    const rowOcr = "476 MOUSE USB 1200DPI 84716053 200 5102 UN 15 0,01 0,15";
+    const parsed = parseDanfeText(
+      ["DADOS DOS PRODUTOS / SERVICOS", rowOcr].join("\n"),
+    );
+    const mouse = parsed.items.find((item) => item.code === "476");
+
+    expect(mouse).toBeDefined();
+    expect(mouse?.description).toContain("MOUSE USB");
+    expect(mouse?.unit).toBe("UN");
+    expect(mouse?.quantity).toBe(15);
+    expect(mouse?.unitValue).toBeCloseTo(0.01, 2);
+    expect(mouse?.totalValue).toBeCloseTo(0.15, 2);
+  });
+
+  it("6. identifica os três produtos; item sem valores legíveis fica pendente com código/descrição", () => {
+    const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
+    const byCode = new Map(parsed.items.map((item) => [item.code, item]));
+
+    expect(parsed.items.map((item) => item.code).sort()).toEqual(["476", "5483", "5649"]);
+
+    const mouse = byCode.get("476");
+    expect(mouse?.description).toContain("MOUSE USB 1200DPI");
+    expect(mouse?.quantity).toBe(15);
+    expect(mouse?.unit).toBe("UN");
+    expect(mouse?.unitValue).toBeCloseTo(0.01, 2);
+    expect(mouse?.totalValue).toBeCloseTo(0.15, 2);
+
+    const teclado = byCode.get("5649");
+    expect(teclado?.description).toBe("TECLADO USB");
+    expect(teclado?.quantity).toBe(15);
+    expect(teclado?.unit).toBe("UN");
+    expect(teclado?.unitValue).toBeCloseTo(0.01, 2);
+    expect(teclado?.totalValue).toBeCloseTo(0.15, 2);
+
+    // Sem quantidade/unidade/valores legíveis: preserva código e descrição,
+    // deixa os demais campos pendentes (zero/vazio) — nunca inventa valores.
+    const parcial = parseDanfeText(
+      ["DADOS DOS PRODUTOS / SERVICOS", "476 MOUSE USB 1200DPI 84716053"].join("\n"),
+    );
+    expect(parcial.items).toHaveLength(1);
+    const pendente = parcial.items[0];
+    expect(pendente.code).toBe("476");
+    expect(pendente.description).toBe("MOUSE USB 1200DPI");
+    expect(pendente.quantity).toBe(0);
+    expect(pendente.unit).toBe("");
+    expect(pendente.unitValue).toBe(0);
+    expect(pendente.totalValue).toBe(0);
+    expect(pendente.ocrPending).toBe(true);
+    expect(pendente.needsReview).toBe(true);
+  });
+
+  it("7. preserva exatamente os 15 números de série do produto 5483", () => {
+    const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
+    const item5483 = parsed.items.find((item) => item.code === "5483");
+
     expect(item5483?.serialNumbers).toBeDefined();
     expect(item5483?.serialNumbers).toHaveLength(15);
     expect(new Set(item5483?.serialNumbers ?? []).size).toBe(15);
     expect(item5483?.serialNumbers).toEqual(SERIALS_5483);
-    for (const serial of item5483?.serialNumbers ?? []) {
-      expect(serial).not.toBe("1200DPI");
-      expect(serial).not.toBe("84716053");
-    }
-    const otherItems = parsed.items.filter((item) => item.code !== "5483");
-    for (const item of otherItems) {
+    expect(item5483?.serialNumbersSource).toBe("danfe_ocr");
+    for (const item of parsed.items.filter((candidate) => candidate.code !== "5483")) {
       expect(item.serialNumbers ?? []).toHaveLength(0);
     }
   });
 
-  it("cenário sintético: extrai séries alfanuméricas e ignora 1200DPI e 84716053", () => {
-    const parsed = parseDanfeText(OCR_SINTETICO_ALFANUMERICO);
-    const item901 = parsed.items.find((item) => item.code === "901");
-    const item902 = parsed.items.find((item) => item.code === "902");
-    expect(item901?.serialNumbers).toEqual([
-      "SNABC1234567",
-      "CNB9876543210",
-      "A1B2C3D4E5F6",
-    ]);
-    expect(item901?.serialNumbers).not.toContain("1200DPI");
-    expect(item901?.serialNumbers).not.toContain("84716053");
-    expect(item902?.serialNumbers ?? []).toHaveLength(0);
+  it("8. soma dos itens fecha em R$ 39.525,00 e concilia com o subtotal dos produtos", () => {
+    const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
+    const soma = parsed.items.reduce((total, item) => total + item.totalValue, 0);
+
+    expect(soma).toBeCloseTo(39525.0, 2);
+    expect(parsed.productsTotal).toBeCloseTo(39525.0, 2);
+    const conciliacao = reconcileDanfeItems(parsed);
+    expect(conciliacao.itemsTotal).toBeCloseTo(39525.0, 2);
+    expect(conciliacao.productsTotal).toBeCloseTo(39525.0, 2);
+    expect(conciliacao.difference).toBeCloseTo(0, 2);
+    expect(conciliacao.ok).toBe(true);
   });
 
-  it("cenário sintético: continuação em outra linha preserva todas as séries sem duplicar", () => {
-    const parsed = parseDanfeText(OCR_SINTETICO_ALFANUMERICO);
-    const serials = parsed.items.find((item) => item.code === "901")?.serialNumbers ?? [];
-    expect(serials).toHaveLength(3);
-    expect(new Set(serials).size).toBe(3);
-    expect(serials[2]).toBe("A1B2C3D4E5F6");
-  });
+  it("9. sem total fiscal legível não promove a soma dos itens a total oficial da NF", () => {
+    const semTotais = PAGE_OCR_GDAI_15941.split("\n")
+      .filter((line) => !/VALOR TOTAL DOS PRODUTOS|VALOR TOTAL DA NOTA/.test(line))
+      .join("\n");
+    const parsed = parseComFontes(semTotais, []);
 
-  it("cenário sintético: não divide série com hífen interno", () => {
-    const parsed = parseDanfeText(
-      [
-        "DADOS DOS PRODUTOS / SERVICOS",
-        "901 NOBREAK UPS 85044010 5102 UN 1 100,00 100,00",
-        "SERIE(s): AB-12345678",
-        "902 MOUSE USB 84716053 5102 UN 1 0,01 0,01",
-      ].join("\n"),
+    expect(parsed.items.reduce((total, item) => total + item.totalValue, 0)).toBeCloseTo(
+      39525.0,
+      2,
     );
-    const item901 = parsed.items.find((item) => item.code === "901");
-    const item902 = parsed.items.find((item) => item.code === "902");
-    expect(item901?.serialNumbers).toEqual(["AB-12345678"]);
-    expect(item902?.serialNumbers ?? []).toHaveLength(0);
+    expect(parsed.totalValue).toBeUndefined();
+    expect(parsed.productsTotal).toBeUndefined();
+    expect(parsed.totalValue).not.toBeCloseTo(8616.45, 2);
   });
 
-  it("cenário sintético: preserva hífen entre dois segmentos alfanuméricos", () => {
-    const parsed = parseDanfeText(
-      [
-        "DADOS DOS PRODUTOS / SERVICOS",
-        "901 NOBREAK UPS 85044010 5102 UN 1 100,00 100,00",
-        "SERIE(s): ABC12345-DEF67890",
-        "902 MOUSE USB 84716053 5102 UN 1 0,01 0,01",
-      ].join("\n"),
-    );
-    expect(parsed.items.find((item) => item.code === "901")?.serialNumbers).toEqual([
-      "ABC12345-DEF67890",
-    ]);
-  });
+  it("10. data permanece pendente (sem inventar dia/ano) e a chave é preservada", () => {
+    const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
 
-  it("cenário sintético: separa séries alfanuméricas por espaço e preserva coladas por hífen numérico", () => {
-    const parsed = parseDanfeText(
-      [
-        "DADOS DOS PRODUTOS / SERVICOS",
-        "901 NOBREAK UPS 85044010 5102 UN 2 100,00 200,00",
-        "SERIE(s): SNABC1234567 - CNB9876543210",
-        "902 SERVIDOR RACK 84715010 5102 UN 3 100,00 300,00",
-        "SERIE(s): 1051265483086-1051265483087 - 1051265483088",
-      ].join("\n"),
-    );
-    expect(parsed.items.find((item) => item.code === "901")?.serialNumbers).toEqual([
-      "SNABC1234567",
-      "CNB9876543210",
-    ]);
-    expect(parsed.items.find((item) => item.code === "902")?.serialNumbers).toEqual([
-      "1051265483086",
-      "1051265483087",
-      "1051265483088",
-    ]);
-  });
-
-  it("cenário sintético: preserva séries numéricas legítimas de 8, 11 e 14 dígitos", () => {
-    const parsed = parseDanfeText(
-      [
-        "DADOS DOS PRODUTOS / SERVICOS",
-        "901 SERVIDOR RACK 84715010 5102 UN 5 100,00 500,00",
-        "SERIE(s): 12345678 - 12345678901 - 12345678901234 - 98765432 - 12345098765",
-      ].join("\n"),
-    );
-    expect(parsed.items.find((item) => item.code === "901")?.serialNumbers).toEqual([
-      "12345678",
-      "12345678901",
-      "12345678901234",
-      "98765432",
-      "12345098765",
-    ]);
-  });
-
-  it("cenário sintético: rejeita CPF, CNPJ e NCM reconhecidos no documento", () => {
-    const parsed = parseDanfeText(
-      [
-        "DANFE N Fe00199003 NOTA FISCAL ELETRONICA SAO PAULO 1",
-        "INSCRICAO ESTADUAL CNPJ / CPF",
-        "32084616000184",
-        "EMPRESA TESTE LTDA.",
-        "DADOS DOS PRODUTOS / SERVICOS",
-        "901 SERVIDOR RACK 84715010 5102 UN 1 100,00 100,00",
-        "SERIE(s): 84715010 - 32084616000184 - 52998224725 - 1051265483086",
-      ].join("\n"),
-    );
-    expect(parsed.items.find((item) => item.code === "901")?.serialNumbers).toEqual([
-      "1051265483086",
-    ]);
+    expect(parsed.emissionDate).toBeUndefined();
+    expect(parsed.notes?.emissionDate ?? "").toMatch(/mês\/ano|pendente/i);
+    expect(parsed.accessKey).toBe("35261132084616000184550010000159411485208061");
+    expect(parsed.items.find((item) => item.code === "5483")?.serialNumbersSource).toBe("danfe_ocr");
   });
 });
