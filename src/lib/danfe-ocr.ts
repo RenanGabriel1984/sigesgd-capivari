@@ -2470,6 +2470,61 @@ function findHeaderEmissionDate(
   return undefined;
 }
 
+function findEmissionDayMonthNearLabel(
+  lines: string[],
+  key: AccessKeyParts,
+): { value: string; completeYear: boolean } | undefined {
+  for (let index = 0; index < lines.length; index++) {
+    const line = normalizeDigitGlyphs(lines[index]);
+    const label = line.match(EMISSION_LABEL);
+    if (!label) continue;
+
+    const labelEnd = (label.index ?? 0) + label[0].length;
+    const fragments = [line.slice(labelEnd)];
+    for (let step = 1; step <= 2 && index + step < lines.length; step++) {
+      const next = normalizeDigitGlyphs(lines[index + step]);
+      if (/DATA\\s+DA\\s+SA[IÍ]DA|DATA\\s+DE\\s+ENTRADA|PROTOCOLO/i.test(next)) break;
+      fragments.push(next);
+    }
+    const evidence = fragments.join(" ");
+    const date = evidence.match(/\\b(\\d{1,2})\\s*[/.\\-]\\s*(\\d{1,2})(?:\\s*[/.\\-]\\s*(\\d{1,4}))?\\b/);
+    if (!date) continue;
+
+    const day = Number(date[1]);
+    const month = Number(date[2]);
+    if (!(day >= 1 && day <= 31) || month !== key.month) continue;
+
+    const rawYear = date[3];
+    let year = key.year;
+    let completeYear = false;
+    if (rawYear && rawYear.length >= 4) {
+      year = Number(rawYear);
+      completeYear = true;
+    } else if (rawYear && rawYear.length === 2) {
+      year = 2000 + Number(rawYear);
+      completeYear = true;
+    } else if (rawYear && !String(key.year).startsWith(rawYear)) {
+      // Ano parcial só é completado pela chave quando seus dígitos iniciais
+      // são compatíveis com o ano codificado na própria chave.
+      continue;
+    }
+
+    if (year !== key.year) continue;
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (
+      check.getUTCFullYear() !== year ||
+      check.getUTCMonth() !== month - 1 ||
+      check.getUTCDate() !== day
+    ) continue;
+
+    return {
+      value: String(year) + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0"),
+      completeYear,
+    };
+  }
+  return undefined;
+}
+
 function extractEmissionDate(
   lines: string[],
   key?: AccessKeyParts,
@@ -2508,6 +2563,18 @@ function extractEmissionDate(
   }
 
   if (key) {
+    // Algumas DANFEs escaneadas deixam o ano cortado na borda direita:
+    // quando DIA/MÊS aparecem junto ao rótulo explícito DATA DE EMISSÃO,
+    // completamos o ano somente com o AAMM da chave válida.
+    const labelledDayMonth = findEmissionDayMonthNearLabel(lines, key);
+    if (labelledDayMonth) {
+      return {
+        value: labelledDayMonth.value,
+        note: labelledDayMonth.completeYear
+          ? "Data encontrada no campo DATA DE EMISSÃO e conferida com o AAMM da chave — confira visualmente."
+          : "Dia/mês lidos junto ao rótulo DATA DE EMISSÃO; ano completado pela chave (" + formatAamm(key) + ") — confira visualmente.",
+      };
+    }
     const hit = findHeaderEmissionDate(lines, key);
     if (hit) {
       return {
