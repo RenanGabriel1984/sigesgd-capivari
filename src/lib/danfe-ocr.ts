@@ -24,7 +24,7 @@
  *   Linhas de chave (sequências longas de dígitos) NUNCA são fonte de CNPJ;
  *   CNPJ só é aceito com dígito verificador válido.
  */
-import { isValidCnpj } from "./br-validators";
+import { isValidCnpj, isValidCpf } from "./br-validators";
 
 /** Regiões clássicas da DANFE (frações 0..1 da página) usadas pelo OCR. */
 export const DANFE_REGIONS = [
@@ -2756,14 +2756,56 @@ const DANFE_SERIAL_FISCAL_PREFIX =
 const DANFE_SPEC_TOKEN =
   /^\d+(?:[.,]\d+)?(?:DPI|GB|TB|MB|KB|GHZ|MHZ|HZ|W|V|A|MM|CM|KG|ML|POL|UN|PCS?|RPM|FPS|BT|USB|HDMI|VGA|DDR|SSD|HDD|RGB|LAN|WIFI|POLEGADAS?)$/i;
 
+type SerialValidationContext = {
+  allowAlphanumeric?: boolean;
+  knownDocumentDigits?: ReadonlySet<string>;
+  knownFiscalNcmDigits?: ReadonlySet<string>;
+};
+
+/**
+ * Coleta documentos (CNPJ/CPF) identificados na DANFE e códigos NCM das linhas
+ * de produto. Eles servem como evidência contextual para rejeitar candidatos a
+ * número de série sem descartar números legítimos apenas pelo comprimento.
+ */
+function collectKnownDanfeDocumentDigits(
+  lines: readonly string[],
+  knownValues: ReadonlyArray<string | undefined>,
+): Set<string> {
+  const result = new Set<string>();
+  const add = (value: string | undefined) => {
+    if (!value) return;
+    const digits = digitsFromOcr(value);
+    if (digits.length === 14 && isValidCnpj(digits)) result.add(digits);
+    else if (digits.length === 11 && isValidCpf(digits)) result.add(digits);
+  };
+  knownValues.forEach(add);
+  for (const line of lines) {
+    const matches = line.matchAll(
+      /\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b|\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g,
+    );
+    for (const match of matches) add(match[0]);
+  }
+  return result;
+}
+
 /**
  * Validação contextual de candidato a número de série de equipamento.
  * A parte alfanumérica só é aceita dentro de um bloco explicitamente rotulado
  * SÉRIE(S) (allowAlphanumeric=true). Fora desse bloco, só passa token numérico.
- * Especificações (1200DPI, 16GB), NCM, CFOP, CNPJ, CPF, datas e valores são
- * descartados mesmo dentro do bloco.
+ * Especificações (1200DPI, 16GB), datas, valores e documentos fiscais são
+ * descartados mesmo dentro do bloco. Comprimentos numéricos (8, 11, 14) não
+ * são rejeitados sozinhos: a rejeição exige DV de CPF/CNPJ, correspondência
+ * com documento da DANFE ou com o NCM de uma linha de produto.
  */
-function isPlausibleSerialToken(rawToken: string, allowAlphanumeric: boolean): boolean {
+function isPlausibleSerialToken(
+  rawToken: string,
+  context: SerialValidationContext = {},
+): boolean {
+  const {
+    allowAlphanumeric = false,
+    knownDocumentDigits,
+    knownFiscalNcmDigits,
+  } = context;
   const token = rawToken.replace(/^[-._/]+|[-._/]+$/g, "");
   if (token.length < 6 || token.length > 40) return false;
   if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(token)) return false;
@@ -2779,8 +2821,12 @@ function isPlausibleSerialToken(rawToken: string, allowAlphanumeric: boolean): b
   if (/^\d+(?:[xX×]\d+)+$/.test(token)) return false;
 
   if (/^\d+$/.test(token)) {
-    // NCM de 8 dígitos, CFOP (curto) e CPF/CNPJ crus (11/14 dígitos) ficam fora.
-    if (token.length === 8 || token.length === 11 || token.length === 14) return false;
+    // CPF/CNPJ: só rejeita com evidência (DV válido ou documento da DANFE).
+    if (token.length === 11 && isValidCpf(token)) return false;
+    if (token.length === 14 && isValidCnpj(token)) return false;
+    if (knownDocumentDigits?.has(token)) return false;
+    // NCM: só rejeita se coincidir com NCM identificado em linha de produto.
+    if (knownFiscalNcmDigits?.has(token)) return false;
     return true;
   }
   if (!allowAlphanumeric) return false;
@@ -2788,23 +2834,29 @@ function isPlausibleSerialToken(rawToken: string, allowAlphanumeric: boolean): b
 }
 
 /**
- * Separa séries coladas por hífen somente quando cada segmento é, por si só,
- * um identificador completo (>= 8 caracteres e com dígito). Assim
- * "1051265483086-1051265483092" vira duas séries, mas o hífen interno de uma
- * série como "AB-12345678" é preservado.
+ * Separa séries coladas por hífen somente quando TODOS os segmentos são
+ * numéricos e longos (>= 8 dígitos), padrão dos seriais numéricos da GDAI.
+ * Séries alfanuméricas preservam o hífen interno: "ABC12345-DEF67890" e
+ * "AB-12345678" continuam inteiras. Séries alfanuméricas separadas por
+ * espaços, vírgulas, ponto e vírgula ou quebras de linha já são divididas na
+ * tokenização por esses separadores explícitos.
  */
 function splitSerialToken(token: string): string[] {
   const parts = token.split(/-+/).filter(Boolean);
   if (parts.length < 2) return [token];
   const cleanedParts = parts.map((part) => part.replace(/^[-._/]+|[-._/]+$/g, ""));
-  const independent = cleanedParts.every(
-    (part) => part.length >= 8 && /\d/.test(part) && /^[A-Za-z0-9][A-Za-z0-9._]*$/.test(part),
+  const numericGluedSerials = cleanedParts.every(
+    (part) => /^\d+$/.test(part) && part.length >= 8,
   );
-  return independent ? cleanedParts : [token];
+  return numericGluedSerials ? cleanedParts : [token];
 }
 
 /** Linha que só contém números de série/pontuação (continuação do bloco de séries). */
-function isSerialOnlyContinuation(line: string, allowAlphanumeric = false): boolean {
+function isSerialOnlyContinuation(
+  line: string,
+  allowAlphanumeric = false,
+  context: SerialValidationContext = {},
+): boolean {
   if (DANFE_SERIAL_LABEL.test(line)) return false;
   const normalized = line.replace(/[–—−]/g, "-");
   const tokens = normalized
@@ -2817,7 +2869,7 @@ function isSerialOnlyContinuation(line: string, allowAlphanumeric = false): bool
     if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(token)) return false;
     const candidates = splitSerialToken(token);
     for (const candidate of candidates) {
-      if (!isPlausibleSerialToken(candidate, allowAlphanumeric)) return false;
+      if (!isPlausibleSerialToken(candidate, { ...context, allowAlphanumeric })) return false;
     }
     serialCount += candidates.length;
   }
@@ -2825,10 +2877,14 @@ function isSerialOnlyContinuation(line: string, allowAlphanumeric = false): bool
 }
 
 /** Reconhece uma nova linha de produto mesmo quando seus valores ainda não foram interpretados. */
-function startsAnotherDanfeItem(line: string, allowAlphanumericSerials = false): boolean {
+function startsAnotherDanfeItem(
+  line: string,
+  allowAlphanumericSerials = false,
+  context: SerialValidationContext = {},
+): boolean {
   // Continuação do bloco de séries ("1051265483091 - 1051265483092 -") não é
   // item: o bloco precisa continuar atravessando as quebras de linha.
-  if (isSerialOnlyContinuation(line, allowAlphanumericSerials)) return false;
+  if (isSerialOnlyContinuation(line, allowAlphanumericSerials, context)) return false;
   const tokens = splitItemTokens(line);
   if (
     parseItemTokens(tokens) ||
@@ -2853,13 +2909,16 @@ function startsAnotherDanfeItem(line: string, allowAlphanumericSerials = false):
  * quebras de linha e hífens como separadores (inclusive colados entre séries),
  * sem juntar duas séries em um único candidato nem capturar NCM/valores.
  */
-function readSerialCandidates(raw: string, allowAlphanumeric = true): string[] {
+function readSerialCandidates(
+  raw: string,
+  context: SerialValidationContext = { allowAlphanumeric: true },
+): string[] {
   const normalized = raw.replace(/[–—−]/g, "-");
   const roughTokens = normalized.match(/[A-Za-z0-9][A-Za-z0-9._/-]*/g) ?? [];
   const out: string[] = [];
   const accept = (value: string) => {
     const cleaned = value.replace(/^[-._/]+|[-._/]+$/g, "");
-    if (!isPlausibleSerialToken(cleaned, allowAlphanumeric)) return;
+    if (!isPlausibleSerialToken(cleaned, context)) return;
     out.push(cleaned);
   };
 
@@ -2880,6 +2939,7 @@ function extractItemSerialNumbers(
   lines: readonly string[],
   itemStartIndex: number,
   endExclusive: number,
+  context: SerialValidationContext = {},
 ): { serialNumbers: string[]; duplicateCount: number } {
   let readingSerials = false;
   const found: string[] = [];
@@ -2887,7 +2947,7 @@ function extractItemSerialNumbers(
 
   for (let index = Math.max(0, itemStartIndex); index < end; index++) {
     const line = lines[index];
-    if (index > itemStartIndex && startsAnotherDanfeItem(line, readingSerials)) break;
+    if (index > itemStartIndex && startsAnotherDanfeItem(line, readingSerials, context)) break;
     if (DANFE_SERIAL_STOP.test(line)) break;
 
     const label = line.match(DANFE_SERIAL_LABEL);
@@ -2901,7 +2961,7 @@ function extractItemSerialNumbers(
       const upper = line.toUpperCase();
       if (
         /\b(?:PROCESSO|EDITAL|DPI|CNPJ|CPF|VALOR|TOTAL|BASE|ICMS|PIS|COFINS|OBSERVA)/.test(upper) ||
-        (!isSerialOnlyContinuation(line, true) && /[A-Za-zÀ-ÿ]{4,}/.test(line) && !/^[A-Za-z0-9._/-]+$/.test(line))
+        (!isSerialOnlyContinuation(line, true, context) && /[A-Za-zÀ-ÿ]{4,}/.test(line) && !/^[A-Za-z0-9._/-]+$/.test(line))
       ) {
         break;
       }
@@ -2910,7 +2970,7 @@ function extractItemSerialNumbers(
       continue;
     }
 
-    found.push(...readSerialCandidates(serialText, readingSerials));
+    found.push(...readSerialCandidates(serialText, { ...context, allowAlphanumeric: readingSerials }));
   }
 
   const seen = new Set<string>();
@@ -2931,11 +2991,21 @@ function extractItemSerialNumbers(
 function attachItemSerialNumbers<T extends DanfeItem & { ocrLineIndexes?: number[] }>(
   items: T[],
   lines: readonly string[],
+  knownDocumentDigits?: ReadonlySet<string>,
 ): T[] {
+  const knownFiscalNcmDigits = new Set(
+    items
+      .map((item) => (item.ncm ? digitsFromOcr(item.ncm) : ""))
+      .filter((digits) => digits.length === 8),
+  );
   return items.map((item, index) => {
     const start = Math.max(0, (item.lineNumber ?? 1) - 1);
     const nextItemLine = items[index + 1]?.lineNumber;
     const endExclusive = nextItemLine ? Math.max(start + 1, nextItemLine - 1) : lines.length;
+    const context: SerialValidationContext = {
+      knownDocumentDigits,
+      knownFiscalNcmDigits,
+    };
 
     const occurrenceIndexes = [...new Set([start, ...(item.ocrLineIndexes ?? [])])].sort(
       (a, b) => a - b,
@@ -2945,7 +3015,7 @@ function attachItemSerialNumbers<T extends DanfeItem & { ocrLineIndexes?: number
     let duplicateCount = 0;
     for (const lineIndex of occurrenceIndexes) {
       const limit = lineIndex === start ? endExclusive : lines.length;
-      const read = extractItemSerialNumbers(lines, lineIndex, limit);
+      const read = extractItemSerialNumbers(lines, lineIndex, limit, context);
       for (const serial of read.serialNumbers) {
         const key = serial.toLocaleUpperCase("pt-BR");
         if (seen.has(key)) {
@@ -2980,7 +3050,11 @@ function attachItemSerialNumbers<T extends DanfeItem & { ocrLineIndexes?: number
   });
 }
 
-function extractItems(lines: string[], lineSources?: readonly string[]): DanfeItem[] {
+function extractItems(
+  lines: string[],
+  lineSources?: readonly string[],
+  knownDocumentDigits?: ReadonlySet<string>,
+): DanfeItem[] {
   const items: Array<DanfeItem & { source?: string }> = [];
   const seen = new Set<string>();
   const sourcesKnown = Boolean(lineSources && lineSources.length === lines.length);
@@ -3055,7 +3129,7 @@ function extractItems(lines: string[], lineSources?: readonly string[]): DanfeIt
   const merged = mergeTruncatedItems(items, sourcesKnown);
   const deduped = dedupeOcrTwins(merged);
   const cleanItems = deduped.map(({ source: _source, ...item }) => item);
-  return attachItemSerialNumbers(cleanItems, lines);
+  return attachItemSerialNumbers(cleanItems, lines, knownDocumentDigits);
 }
 
 /**
@@ -3651,7 +3725,14 @@ export function parseDanfeText(
     }
   }
 
-  const items = extractItems(lines, sources);
+  const knownDocumentDigits = collectKnownDanfeDocumentDigits(lines, [
+    sections.emitente.cnpj,
+    sections.destinatario.cnpj,
+    sections.transportador.cnpj,
+    sections.expedidor.cnpj,
+    keyParts?.emitterCnpjDigits,
+  ]);
+  const items = extractItems(lines, sources, knownDocumentDigits);
   const totalResult = extractTotalValue(lines, items);
   const productsTotal = extractProductsTotalValue(lines);
 

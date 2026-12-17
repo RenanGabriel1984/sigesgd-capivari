@@ -161,4 +161,73 @@ describe("R GDAI 15941 — regressão do OCR real", () => {
     expect(item901?.serialNumbers).toEqual(["AB-12345678"]);
     expect(item902?.serialNumbers ?? []).toHaveLength(0);
   });
+
+  it("cenário sintético: preserva hífen entre dois segmentos alfanuméricos", () => {
+    const parsed = parseDanfeText(
+      [
+        "DADOS DOS PRODUTOS / SERVICOS",
+        "901 NOBREAK UPS 85044010 5102 UN 1 100,00 100,00",
+        "SERIE(s): ABC12345-DEF67890",
+        "902 MOUSE USB 84716053 5102 UN 1 0,01 0,01",
+      ].join("\n"),
+    );
+    expect(parsed.items.find((item) => item.code === "901")?.serialNumbers).toEqual([
+      "ABC12345-DEF67890",
+    ]);
+  });
+
+  it("cenário sintético: separa séries alfanuméricas por espaço e preserva coladas por hífen numérico", () => {
+    const parsed = parseDanfeText(
+      [
+        "DADOS DOS PRODUTOS / SERVICOS",
+        "901 NOBREAK UPS 85044010 5102 UN 2 100,00 200,00",
+        "SERIE(s): SNABC1234567 - CNB9876543210",
+        "902 SERVIDOR RACK 84715010 5102 UN 3 100,00 300,00",
+        "SERIE(s): 1051265483086-1051265483087 - 1051265483088",
+      ].join("\n"),
+    );
+    expect(parsed.items.find((item) => item.code === "901")?.serialNumbers).toEqual([
+      "SNABC1234567",
+      "CNB9876543210",
+    ]);
+    expect(parsed.items.find((item) => item.code === "902")?.serialNumbers).toEqual([
+      "1051265483086",
+      "1051265483087",
+      "1051265483088",
+    ]);
+  });
+
+  it("cenário sintético: preserva séries numéricas legítimas de 8, 11 e 14 dígitos", () => {
+    const parsed = parseDanfeText(
+      [
+        "DADOS DOS PRODUTOS / SERVICOS",
+        "901 SERVIDOR RACK 84715010 5102 UN 5 100,00 500,00",
+        "SERIE(s): 12345678 - 12345678901 - 12345678901234 - 98765432 - 12345098765",
+      ].join("\n"),
+    );
+    expect(parsed.items.find((item) => item.code === "901")?.serialNumbers).toEqual([
+      "12345678",
+      "12345678901",
+      "12345678901234",
+      "98765432",
+      "12345098765",
+    ]);
+  });
+
+  it("cenário sintético: rejeita CPF, CNPJ e NCM reconhecidos no documento", () => {
+    const parsed = parseDanfeText(
+      [
+        "DANFE N Fe00199003 NOTA FISCAL ELETRONICA SAO PAULO 1",
+        "INSCRICAO ESTADUAL CNPJ / CPF",
+        "32084616000184",
+        "EMPRESA TESTE LTDA.",
+        "DADOS DOS PRODUTOS / SERVICOS",
+        "901 SERVIDOR RACK 84715010 5102 UN 1 100,00 100,00",
+        "SERIE(s): 84715010 - 32084616000184 - 52998224725 - 1051265483086",
+      ].join("\n"),
+    );
+    expect(parsed.items.find((item) => item.code === "901")?.serialNumbers).toEqual([
+      "1051265483086",
+    ]);
+  });
 });
