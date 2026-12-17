@@ -45,7 +45,7 @@ import {
   isDanfeParseBetter,
 } from "@/lib/danfe-ocr";
 import { decodeDanfeAccessKeyBarcode } from "@/lib/danfe-barcode";
-import { alignDanfeProductColumnLines, detectHorizontalRuleCenters, detectVerticalRuleColumns, type DanfeProductColumnKey, type DanfeProductColumnLine } from "@/lib/danfe-columns";
+import { alignDanfeProductColumnLines, detectHorizontalRuleCenters, detectVerticalRuleColumns, findDanfeProductColumn, type DanfeProductColumnKey, type DanfeProductColumnLine } from "@/lib/danfe-columns";
 import {
   DANFE_REGIONS,
   danfeFieldNotes,
@@ -593,12 +593,14 @@ async function ocrDanfeProductColumns(
         const bbox = word.bbox;
         if (!text || !bbox) continue;
         const centerX = ((bbox.x0 + bbox.x1) / 2) / rowPrepared.width;
-        const layout = DANFE_PRODUCT_COLUMN_RANGES.find(
-          (candidate) => centerX >= candidate.start && centerX < candidate.end,
+        const column = findDanfeProductColumn(
+          centerX,
+          DANFE_PRODUCT_COLUMN_RANGES,
+          true,
         );
-        if (!layout) continue;
+        if (!column) continue;
         rowColumnLines.push({
-          column: layout.column,
+          column,
           text,
           y: ((bbox.y0 + bbox.y1) / 2) / rowScale,
           height: Math.max(1, (bbox.y1 - bbox.y0) / rowScale),
