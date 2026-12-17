@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignDanfeProductColumnLines } from "@/lib/danfe-columns";
+import { alignDanfeProductColumnLines, detectHorizontalRuleCenters } from "@/lib/danfe-columns";
 
 describe("DANFE product table column reconstruction", () => {
   it("aligns independent columns into item rows without shifting values", () => {
@@ -39,5 +39,57 @@ describe("DANFE product table column reconstruction", () => {
     ]);
 
     expect(lines).toEqual(["476 MOUSE", "5649 TECLADO"]);
+  });
+});
+
+
+describe("DANFE horizontal rule detection", () => {
+  it("finds full-width table rules and ignores text-only rows", () => {
+    const width = 100;
+    const height = 80;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      pixels[i * 4] = 255;
+      pixels[i * 4 + 1] = 255;
+      pixels[i * 4 + 2] = 255;
+      pixels[i * 4 + 3] = 255;
+    }
+
+    // Two 2px horizontal table rules spanning 90% of the crop.
+    for (const y of [10, 11, 35, 36]) {
+      for (let x = 5; x < 95; x++) {
+        const offset = (y * width + x) * 4;
+        pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 0;
+      }
+    }
+    // A short text line has insufficient horizontal coverage.
+    for (let x = 30; x < 45; x++) {
+      const offset = (22 * width + x) * 4;
+      pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 0;
+    }
+
+    expect(detectHorizontalRuleCenters(pixels, width, height)).toEqual([11, 36]);
+  });
+
+  it("returns no rules when the crop contains only text and vertical separators", () => {
+    const width = 80;
+    const height = 40;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = 255;
+      pixels[i * 4 + 3] = 255;
+    }
+    for (let y = 0; y < height; y++) {
+      for (const x of [10, 30, 50, 70]) {
+        const offset = (y * width + x) * 4;
+        pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 0;
+      }
+    }
+    for (let x = 20; x < 35; x++) {
+      const offset = (18 * width + x) * 4;
+      pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 0;
+    }
+
+    expect(detectHorizontalRuleCenters(pixels, width, height)).toEqual([]);
   });
 });
