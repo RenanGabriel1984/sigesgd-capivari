@@ -2489,39 +2489,40 @@ function findEmissionDayMonthNearLabel(
       fragments.push(next);
     }
     const evidence = fragments.join(" ");
-    const date = evidence.match(/\b(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?:\s*[/.\-]\s*(\d{1,4}))?\b/);
-    if (!date) continue;
+    const datePattern = /\b(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?:\s*[/.\-]\s*(\d{1,4}))?\b/g;
+    for (const date of evidence.matchAll(datePattern)) {
+      const day = Number(date[1]);
+      const month = Number(date[2]);
+      if (!(day >= 1 && day <= 31) || month !== key.month) continue;
 
-    const day = Number(date[1]);
-    const month = Number(date[2]);
-    if (!(day >= 1 && day <= 31) || month !== key.month) continue;
+      const rawYear = date[3];
+      let year = key.year;
+      let completeYear = false;
+      if (rawYear && rawYear.length >= 4) {
+        year = Number(rawYear);
+        completeYear = true;
+      } else if (rawYear && rawYear.length === 2) {
+        year = 2000 + Number(rawYear);
+        completeYear = true;
+      } else if (rawYear && !String(key.year).startsWith(rawYear)) {
+        // Ano parcial só é completado pela chave quando seus dígitos iniciais
+        // são compatíveis com o ano codificado na própria chave.
+        continue;
+      }
 
-    const rawYear = date[3];
-    let year = key.year;
-    let completeYear = false;
-    if (rawYear && rawYear.length >= 4) {
-      year = Number(rawYear);
-      completeYear = true;
-    } else if (rawYear && rawYear.length === 2) {
-      year = 2000 + Number(rawYear);
-      completeYear = true;
-    } else if (rawYear && !String(key.year).startsWith(rawYear)) {
-      // Ano parcial só é completado pela chave quando seus dígitos iniciais
-      // são compatíveis com o ano codificado na própria chave.
-      continue;
+      if (year !== key.year) continue;
+      const check = new Date(Date.UTC(year, month - 1, day));
+      if (
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day
+      ) continue;
+
+      return {
+        value: String(year) + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0"),
+        completeYear,
+      };
     }
-
-    if (year !== key.year) continue;
-    const check = new Date(Date.UTC(year, month - 1, day));
-    if (
-      check.getUTCFullYear() !== year ||
-      check.getUTCMonth() !== month - 1 ||
-      check.getUTCDate() !== day
-    ) continue;
-
-    return {
-      value: String(year) + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0"),
-      completeYear,
     };
   }
   return undefined;
