@@ -1293,6 +1293,51 @@ function findItemValueWindow(tokens: string[]): ValueWindow | null {
     if (totalOnly) candidates.push(totalOnly);
   }
 
+  // OCR de tabela compacta pode inserir um glifo isolado entre valor unitário
+  // e total (ex.: UN 15 0,01 5 "0,15"). Só recuperamos quando quantidade,
+  // unidade, os dois preços e a coerência aritmética estão explícitos.
+  if (candidates.length === 0) {
+    for (let i = 1; i <= clean.length - 4; i++) {
+      const first = clean[i];
+      const second = clean[i + 1];
+      const quantityFirst = QUANTITY_TOKEN_RE.test(first) && isUnitToken(second);
+      const unitFirst = QUANTITY_TOKEN_RE.test(second) && isKnownUnit(first);
+      if (!quantityFirst && !unitFirst) continue;
+
+      const quantity = parseQuantity(quantityFirst ? first : second);
+      const unit = normalizedUnit(quantityFirst ? second : first);
+      const priceToken = clean[i + 2];
+      if (!(quantity > 0) || !PRICE_TOKEN_RE.test(priceToken)) continue;
+      const unitValue = parsePrice(priceToken);
+      if (!(unitValue > 0)) continue;
+
+      for (let gap = 1; gap <= 2; gap++) {
+        const totalIndex = i + 3 + gap;
+        if (totalIndex >= clean.length) break;
+        const skipped = clean.slice(i + 3, totalIndex);
+        if (!skipped.every((token) => /^[0-9OoQIl!]{1,2}$/.test(token) || /^[\"'´`|._-]{1,2}$/.test(token))) {
+          continue;
+        }
+        const totalToken = clean[totalIndex];
+        if (!PRICE_TOKEN_RE.test(totalToken)) continue;
+        const totalValue = parsePrice(totalToken);
+        const expected = quantity * unitValue;
+        const tolerance = Math.max(ITEM_TOTAL_TOLERANCE, expected * 0.005);
+        if (!(totalValue > 0) || Math.abs(expected - totalValue) > tolerance) continue;
+
+        candidates.push({
+          start: indexes[i],
+          unit,
+          quantity,
+          unitValue,
+          totalValue,
+        });
+        break;
+      }
+      if (candidates.length) break;
+    }
+  }
+
   if (candidates.length === 0) return null;
   // Colunas numéricas vizinhas podem casar MAIS de uma janela (ex.: "5102 PC
   // 25,0000 52,94" — CFOP + quantidade parecem uma janela falsa). A janela
