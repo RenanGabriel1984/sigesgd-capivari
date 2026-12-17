@@ -1912,11 +1912,27 @@ function findCnpjCandidates(line: string): Array<{ raw: string; formatted: strin
     push(match[0], match.index);
   }
 
-  // Sequências de 14 dígitos sem máscara são aceitas apenas fora de linhas
+  // Sequências de 14 dígitos sem máscara são aceitas fora de linhas
   // numéricas longas, nas quais poderiam ser um fragmento de chave/protocolo.
   if (!hasLongNumericRun) {
     for (const match of line.matchAll(/\d{14}/g)) {
       if (match.index !== undefined) push(match[0], match.index);
+    }
+  } else {
+    // Exceção estreita para DANFEs em que o CNPJ sem máscara e a data ficam
+    // na MESMA linha ("MUNICIPIO DE CAPIVARI 44723674000190 18/11/202").
+    // A data concatena dígitos ao CNPJ e aciona o bloqueio de sequência longa.
+    // Só recuperamos com rótulo/identidade de parte antes do CNPJ, data
+    // imediatamente depois e DV válido; fragmentos de chave continuam fora.
+    const hasPartyContext =
+      /\b(?:MUNIC[IÍ]PIO|PREFEITURA|DESTINAT[ÁA]RIO|REMETENTE|EMITENTE)\b/i.test(line);
+    if (hasPartyContext) {
+      for (const match of line.matchAll(/\d{14}/g)) {
+        if (match.index === undefined) continue;
+        const suffix = line.slice(match.index + match[0].length);
+        if (!/^\s+\d{1,2}\s*[/.\-]\s*\d{1,2}(?:\s*[/.\-]\s*\d{1,4})?\b/.test(suffix)) continue;
+        push(match[0], match.index);
+      }
     }
   }
 
