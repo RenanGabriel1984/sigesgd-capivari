@@ -2523,7 +2523,6 @@ function findEmissionDayMonthNearLabel(
         completeYear,
       };
     }
-    };
   }
   return undefined;
 }
