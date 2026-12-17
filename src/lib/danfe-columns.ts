@@ -177,3 +177,67 @@ export function detectHorizontalRuleCenters(
   return centers;
 }
 
+/** Finds near-full-height vertical table rules in a compact row crop. */
+export function detectVerticalRuleColumns(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: {
+    darkThreshold?: number;
+    minimumCoverage?: number;
+    yInset?: number;
+    mergeGap?: number;
+  } = {},
+): number[] {
+  if (
+    width < 2 ||
+    height < 2 ||
+    pixels.length < width * height * 4
+  ) return [];
+
+  const darkThreshold = options.darkThreshold ?? 140;
+  const minimumCoverage = options.minimumCoverage ?? 0.78;
+  const yInset = Math.max(0, Math.min(0.2, options.yInset ?? 0.08));
+  const mergeGap = Math.max(0, Math.floor(options.mergeGap ?? 1));
+  const yStart = Math.floor(height * yInset);
+  const yEnd = Math.max(yStart + 1, Math.ceil(height * (1 - yInset)));
+  const span = yEnd - yStart;
+  const qualifyingColumns: number[] = [];
+
+  for (let x = 0; x < width; x++) {
+    let dark = 0;
+    for (let y = yStart; y < yEnd; y++) {
+      const offset = (y * width + x) * 4;
+      const luminance =
+        0.299 * pixels[offset] +
+        0.587 * pixels[offset + 1] +
+        0.114 * pixels[offset + 2];
+      if (pixels[offset + 3] > 0 && luminance <= darkThreshold) dark++;
+    }
+    if (dark / span >= minimumCoverage) qualifyingColumns.push(x);
+  }
+
+  const centers: number[] = [];
+  let groupStart = -1;
+  let previous = -1;
+  const flush = () => {
+    if (groupStart < 0) return;
+    centers.push(Math.round((groupStart + previous) / 2));
+    groupStart = -1;
+    previous = -1;
+  };
+
+  for (const x of qualifyingColumns) {
+    if (groupStart < 0) {
+      groupStart = previous = x;
+    } else if (x - previous <= mergeGap + 1) {
+      previous = x;
+    } else {
+      flush();
+      groupStart = previous = x;
+    }
+  }
+  flush();
+  return centers;
+}
+
