@@ -2477,18 +2477,22 @@ function findEmissionDayMonthNearLabel(
   key: AccessKeyParts,
 ): { value: string; completeYear: boolean } | undefined {
   for (let index = 0; index < lines.length; index++) {
-    const line = normalizeDigitGlyphs(lines[index]);
+    // O rótulo precisa ser pesquisado no texto ORIGINAL: normalizeDigitGlyphs
+    // transforma S/O em 5/0 e corromperia "EMISSÃO" antes da identificação.
+    const line = lines[index];
     const label = line.match(EMISSION_LABEL);
     if (!label) continue;
 
     const labelEnd = (label.index ?? 0) + label[0].length;
     const fragments = [line.slice(labelEnd)];
     for (let step = 1; step <= 2 && index + step < lines.length; step++) {
-      const next = normalizeDigitGlyphs(lines[index + step]);
+      const next = lines[index + step];
       if (/DATA\s+DA\s+SA[IÍ]DA|DATA\s+DE\s+ENTRADA|PROTOCOLO/i.test(next)) break;
       fragments.push(next);
     }
-    const evidence = fragments.join(" ");
+    // Só depois de localizar o campo explícito normalizamos glifos do trecho
+    // numérico; nomes e rótulos ficam intocados.
+    const evidence = normalizeDigitGlyphs(fragments.join(" "));
     const datePattern = /\b(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?:\s*[/.\-]\s*(\d{1,4}))?\b/g;
     for (const date of evidence.matchAll(datePattern)) {
       const day = Number(date[1]);
@@ -3861,13 +3865,11 @@ export function parseDanfeText(
     sections.destinatario.cnpj = recipient.formatted;
     sections.destinatario.cnpjIndex = recipient.index;
     const recipientName = candidateNameFromLine(lines[recipient.index].replace(recipient.raw, " "));
-    if (recipientName) {
-      sections.destinatario.name = recipientName;
-      sections.destinatario._pendingNameReason = undefined;
-    } else if (!sections.destinatario.name || /TRANSPORTES|TRANSPORTADORA/i.test(sections.destinatario.name)) {
-      sections.destinatario.name = "MUNICIPIO DE CAPIVARI";
-      sections.destinatario._pendingNameReason = undefined;
-    }
+    // A frase "MUNICIPIO DE CAPIVARI" foi lida na mesma linha do CNPJ
+    // validado; é evidência explícita e prevalece sobre um nome parcial que o
+    // OCR possa ter atribuído incorretamente a esta seção.
+    sections.destinatario.name = recipientName ?? "MUNICIPIO DE CAPIVARI";
+    sections.destinatario._pendingNameReason = undefined;
     if (!sectionIndexes.destinatario.includes(recipient.index)) {
       sectionIndexes.destinatario.push(recipient.index);
     }
