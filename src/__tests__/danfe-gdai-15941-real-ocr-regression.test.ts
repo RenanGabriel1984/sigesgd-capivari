@@ -79,6 +79,29 @@ const REGION_OCR_GDAI_15941 = [
   "PROCESSO ADMINISTRATIVO Nº 439/2026 - NUMERO AF: 2470/2026 - EMPENHO 8501/2026\nVALOR APROXIMADO DOS TRIBUTOS: R$ 8.616,45",
 ];
 
+/** Fixture reconstruída da segunda DANFE GDAI; não é OCR byte a byte. */
+const PAGE_OCR_GDAI_15940 = [
+  "DANFE NF-e 15940 SERIE 1",
+  "CHAVE DE ACESSO",
+  "3526 1132 0846 1600 0184 5500 1000 0159 4012 2649 3811",
+  "INSCRICAO ESTADUAL CNPJ / CPF",
+  "32084616000184",
+  "GDAI INDUSTRIA & COM. ELETRONICOS EIRELI.",
+  "DESTINATARIO / REMETENTE",
+  "NOME / RAZAO SOCIAL CNPJ / CPF DATA EMISSAO",
+  "999 - MUNICIPIO DE CAPIVARI 44.723.674/0001-90 18/11/202",
+  "TRANSPORTADOR / VOLUMES TRANSPORTADOS",
+  "ALFA TRANSPORTES EIRELI. 0 - REMETENTE 19.559.985/0001-18",
+  "DADOS DOS PRODUTOS / SERVICOS",
+  "5483 UDP AMD R5 16GB 500GB 84715010 5102 [UN | 25 2.634,98 65.874,50",
+  "476 MOUSE USB 1200DPI 84716053 200 5102 UN 25 0,01 0,25",
+  "5649 TECLADO USB 84716052 000 5102 UN 25 0,01 0,25",
+  "VALOR TOTAL DOS PRODUTOS: 65.875,00",
+  "VALOR TOTAL DA NOTA: 65.875,00",
+  "INFORMACOES COMPLEMENTARES",
+  "PROCESSO ADMINISTRATIVO Nº 439/2026 - NUMERO AF: 2470/2026 - EMPENHO 8501/2026",
+].join("\n");
+
 function parseComFontes(page: string, regions: string[] = REGION_OCR_GDAI_15941) {
   const sourced = mergeDanfeSources(page, regions);
   return parseDanfeText(sourced.merged, {
@@ -362,12 +385,58 @@ describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
     expect(parsed.totalValue).not.toBeCloseTo(8616.45, 2);
   });
 
-  it("10. data permanece pendente (sem inventar dia/ano) e a chave é preservada", () => {
+  it("10. recupera 18/11 junto ao rótulo Data de Emissão e completa somente o ano pela chave", () => {
     const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
 
-    expect(parsed.emissionDate).toBeUndefined();
-    expect(parsed.notes?.emissionDate ?? "").toMatch(/mês\/ano|pendente/i);
+    expect(parsed.emissionDate).toBe("2026-11-18");
+    expect(parsed.notes?.emissionDate ?? "").toMatch(/ano completado pela chave/i);
     expect(parsed.accessKey).toBe("35261132084616000184550010000159411485208061");
     expect(parsed.items.find((item) => item.code === "5483")?.serialNumbersSource).toBe("danfe_ocr");
+  });
+
+  it("11. recupera a linha compacta do mouse quando o OCR insere um glifo entre unitário e total", () => {
+    const raw = "476 MOUSE USB 1200DPIL* 84716053 . 200 5102 , UN 15 0,01 5 “0,15 015 AROS";
+    const parsed = parseDanfeText(["DADOS DOS PRODUTOS / SERVICOS", raw].join("\n"));
+    const mouse = parsed.items.find((item) => item.code === "476");
+
+    expect(mouse).toBeDefined();
+    expect(mouse?.unit).toBe("UN");
+    expect(mouse?.quantity).toBe(15);
+    expect(mouse?.unitValue).toBeCloseTo(0.01, 2);
+    expect(mouse?.totalValue).toBeCloseTo(0.15, 2);
+  });
+
+  it("12. diferencia as quantidades do mesmo produto nas duas notas GDAI", () => {
+    const nota15941 = parseComFontes(PAGE_OCR_GDAI_15941, []);
+    const nota15940 = parseDanfeText(PAGE_OCR_GDAI_15940);
+    const byCode15941 = new Map(nota15941.items.map((item) => [item.code, item]));
+    const byCode15940 = new Map(nota15940.items.map((item) => [item.code, item]));
+
+    expect(nota15941.nfeNumber).toBe("15941");
+    expect(nota15940.nfeNumber).toBe("15940");
+    for (const code of ["5483", "476", "5649"]) {
+      expect(byCode15941.get(code)?.quantity).toBe(15);
+      expect(byCode15940.get(code)?.quantity).toBe(25);
+    }
+    expect(byCode15941.get("5483")?.totalValue).toBeCloseTo(39524.7, 2);
+    expect(byCode15940.get("5483")?.totalValue).toBeCloseTo(65874.5, 2);
+    expect(nota15941.productsTotal).toBeCloseTo(39525, 2);
+    expect(nota15940.productsTotal).toBeCloseTo(65875, 2);
+    expect(nota15941.totalValue).toBeCloseTo(39525, 2);
+    expect(nota15940.totalValue).toBeCloseTo(65875, 2);
+  });
+
+  it("13. nunca atribui o CNPJ da Alfa Transportes ao Município de Capivari", () => {
+    const parsed = parseDanfeText([
+      "DESTINATARIO / REMETENTE",
+      "NOME / RAZAO SOCIAL CNPJ / CPF DATA EMISSAO",
+      "999 - MUNICIPIO DE CAPIVARI 44723674000190 18/11/202",
+      "ALFA TRANSPORTES EIRELI. 0 - REMETENTE 19.559.985/0001-18",
+    ].join("\n"));
+
+    expect(parsed.receiverName).toMatch(/MUNICIPIO DE CAPIVARI/i);
+    expect(parsed.receiverCnpj).toBe("44.723.674/0001-90");
+    expect(parsed.transporterCnpj).toBe("19.559.985/0001-18");
+    expect(parsed.receiverCnpj).not.toBe(parsed.transporterCnpj);
   });
 });
