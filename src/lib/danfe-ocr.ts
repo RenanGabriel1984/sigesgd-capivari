@@ -2483,11 +2483,11 @@ function findEmissionDayMonthNearLabel(
     const fragments = [line.slice(labelEnd)];
     for (let step = 1; step <= 2 && index + step < lines.length; step++) {
       const next = normalizeDigitGlyphs(lines[index + step]);
-      if (/DATA\\s+DA\\s+SA[IÍ]DA|DATA\\s+DE\\s+ENTRADA|PROTOCOLO/i.test(next)) break;
+      if (/DATA\s+DA\s+SA[IÍ]DA|DATA\s+DE\s+ENTRADA|PROTOCOLO/i.test(next)) break;
       fragments.push(next);
     }
     const evidence = fragments.join(" ");
-    const date = evidence.match(/\\b(\\d{1,2})\\s*[/.\\-]\\s*(\\d{1,2})(?:\\s*[/.\\-]\\s*(\\d{1,4}))?\\b/);
+    const date = evidence.match(/\b(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?:\s*[/.\-]\s*(\d{1,4}))?\b/);
     if (!date) continue;
 
     const day = Number(date[1]);
