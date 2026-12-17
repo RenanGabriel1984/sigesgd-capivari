@@ -812,12 +812,21 @@ async function ocrDanfeProductColumns(
         const unitValueText = readByColumn.get("unitValue");
         const totalValueText = readByColumn.get("totalValue");
         const quantity = quantityText ? Number(quantityText) : 0;
-        const unitValue = unitValueText
-          ? Number(unitValueText.replace(/\./g, "").replace(",", "."))
-          : 0;
-        const totalValue = totalValueText
-          ? Number(totalValueText.replace(/\./g, "").replace(",", "."))
-          : 0;
+        const parseCellMoney = (raw: string | undefined): number => {
+          if (!raw) return 0;
+          const token = raw.replace(/\s+/g, "");
+          if (token.includes(",")) {
+            return Number(token.replace(/\./g, "").replace(",", "."));
+          }
+          // OCR pode devolver 2634.98 (ponto decimal) ou 2.634.98
+          // (milhar e decimal com pontos). Preserva o último ponto como decimal.
+          if (/^\d{1,3}(?:\.\d{3})+\.\d{2,6}$/.test(token)) {
+            return Number(token.replace(/\.(?=\d{2,6}$)/, ",").replace(/\./g, "").replace(",", "."));
+          }
+          return Number(token);
+        };
+        const unitValue = parseCellMoney(unitValueText);
+        const totalValue = parseCellMoney(totalValueText);
         const arithmeticCloses =
           quantity > 0 &&
           unitValue > 0 &&
