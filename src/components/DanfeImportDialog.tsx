@@ -709,25 +709,28 @@ async function ocrDanfeProductColumns(
         rowColumnLines.some((line) => line.column === "code" && /^\d{3,6}$/.test(line.text)) &&
         rowColumnLines.some((line) => line.column === "description" && /[A-Za-zÀ-ÿ]{3}/.test(line.text))
       ) {
-        const quantityLeft = Math.floor(rowCrop.width * 0.555);
-        const quantityRight = Math.ceil(rowCrop.width * 0.617);
+        // Crop from the already 3× prepared row: the numeric-only pass
+        // then scales the isolated cell by 4× (12× overall), matching the
+        // successful local OCR of the actual scanned mouse row.
+        const quantityLeft = Math.floor(rowPrepared.width * 0.555);
+        const quantityRight = Math.ceil(rowPrepared.width * 0.617);
         const quantityWidth = quantityRight - quantityLeft;
         if (quantityWidth > 0) {
           const quantityCrop = document.createElement("canvas");
           quantityCrop.width = quantityWidth;
-          quantityCrop.height = rowCrop.height;
+          quantityCrop.height = rowPrepared.height;
           const quantityContext = quantityCrop.getContext("2d");
           if (quantityContext) {
             quantityContext.drawImage(
-              rowCrop,
+              rowPrepared,
               quantityLeft,
               0,
               quantityWidth,
-              rowCrop.height,
+              rowPrepared.height,
               0,
               0,
               quantityWidth,
-              rowCrop.height,
+              rowPrepared.height,
             );
             const quantityPreprocessed = preprocessForOcr(quantityCrop);
             const quantityPrepared = upscaleCanvas(
