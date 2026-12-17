@@ -101,6 +101,8 @@ describe("seleção de orientação DANFE", () => {
       emitterName: "GDAI INDUSTRIA E COMERCIO ELETRONICOS EIRELI",
       receiverCnpj: "44.723.674/0001-90",
       receiverName: "MUNICIPIO DE CAPIVARI",
+      afNumber: "2470/2026",
+      empenhoNumber: "8501/2026",
     };
     const orientation270 = {
       ok: true,
@@ -123,9 +125,8 @@ describe("seleção de orientação DANFE", () => {
 
     expect(danfeFieldSummary(orientation180).found).toBe(7);
     expect(danfeFieldSummary(orientation270).found).toBe(6);
-    expect(scoreDanfeParseQuality(orientation270)).toBeGreaterThan(
-      scoreDanfeParseQuality(orientation180),
-    );
+    expect(scoreDanfeParseQuality(orientation180)).toBe(62);
+    expect(scoreDanfeParseQuality(orientation270)).toBe(67);
     expect(isDanfeOrientationBetter(orientation180, orientation270)).toBe(true);
     expect(isDanfeOrientationBetter(orientation270, orientation180)).toBe(false);
   });
