@@ -648,6 +648,14 @@ async function ocrDanfeProductColumns(
           );
           if (!column) continue;
           if (fillMissingColumnsOnly && seenColumns.has(column)) continue;
+          // Currency columns must contain a numeric OCR token. PSM 11 can
+          // emit a stray "E"/vertical-stroke artifact beside 0,01; keeping it
+          // between unit price and total prevents the parser's value window
+          // from validating the row.
+          if (
+            (column === "unitValue" || column === "totalValue") &&
+            !/^\d+(?:[.,]\d+)?$/.test(text)
+          ) continue;
 
           // The isolated unit cell is "UN" on the page; in PSM 6 the left
           // table stroke is sometimes attached as "GUN". Drop only that
