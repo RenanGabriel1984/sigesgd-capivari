@@ -891,10 +891,13 @@ function isItemColumnLabel(token: string): boolean {
  * podem virar item de estoque.
  */
 const ADMIN_TAX_LINE_RE =
-  /\b(?:PROCESSO(?:\s+ADMINISTRATIVO)?|EDITAL|PREG[ÃA]O|EMPENHO|EMPENHOS|NOTA\s+DE\s+EMPENHO|PEDIDO|AF|AUTORIZA[ÇC][ÃA]O\s+(?:DE\s+)?FORNECIMENTO|TRIBUTOS?|VALOR\s+APROXIMADO(?:\s+DOS)?\s+TRIBUTOS?|BASE\s+DE\s+C[ÁA]LCULO|PIS\s*\/\s*COFINS|COFINS\s*\/\s*PIS|INFORMA[ÇC][ÕO]ES\s+COMPLEMENTARES)\b/i;
+  /\b(?:PROCESSO(?:\s+ADMINISTRATIVO)?|EDITAL|PREG[ÃA]O|EMPENHO|EMPENHOS|NOTA\s+DE\s+EMPENHO|PEDIDO|AUTORIZA[ÇC][ÃA]O\s+(?:DE\s+)?FORNECIMENTO|TRIBUTOS?|VALOR\s+APROXIMADO(?:\s+DOS)?\s+TRIBUTOS?|BASE\s+DE\s+C[ÁA]LCULO|PIS\s*\/\s*COFINS|COFINS\s*\/\s*PIS|INFORMA[ÇC][ÕO]ES\s+COMPLEMENTARES)\b/i;
 
+// Siglas fiscais isoladas (PIS, IPI, ICMS, COFINS) também podem aparecer em
+// códigos ou descrições comerciais. Só bloquear quando acompanhadas por
+// contexto inequívoco de base/alíquota/tributação.
 const TAX_CONTEXT_RE =
-  /\b(?:BASE\s+DE\s+C[ÁA]LCULO|PIS|COFINS|ICMS|IPI|TRIBUTOS?|VALOR\s+APROXIMADO|APROXIMADOS?\s+DOS\s+TRIBUTOS?|SUBSTITUI[ÇC][ÃA]O)\b/i;
+  /\b(?:BASE\s+DE\s+C[ÁA]LCULO|AL[IÍ]QUOTA|TRIBUTOS?|VALOR\s+APROXIMADO|APROXIMADOS?\s+DOS\s+TRIBUTOS?|SUBSTITUI[ÇC][ÃA]O\s+TRIBUT[ÁA]RIA|PIS\s*\/\s*COFINS|COFINS\s*\/\s*PIS)\b/i;
 
 function isAdministrativeOrTaxLine(line: string): boolean {
   return ADMIN_TAX_LINE_RE.test(line) || TAX_CONTEXT_RE.test(line);
@@ -3624,15 +3627,9 @@ export function parseDanfeText(
       }
     }
 
-    if (
-      section === "destinatario" &&
-      !sections.destinatario.cnpj &&
-      !sections.transportador.cnpj &&
-      TRANSPORTER_LINE_STRONG.test(line)
-    ) {
-      section = "transportador";
-    }
-    if (!section && TRANSPORTER_LINE_STRONG.test(line)) {
+    // Evidência forte de transportadora prevalece mesmo quando o CNPJ do
+    // destinatário já foi lido. Não depende do estado anterior do campo.
+    if (TRANSPORTER_LINE_STRONG.test(line)) {
       section = "transportador";
     }
     // Sem seção explícita nesta fonte, a linha não é atribuída a nenhuma parte
