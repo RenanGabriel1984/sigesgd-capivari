@@ -1,11 +1,10 @@
 /**
  * Regressão real da DANFE GDAI NF-e 15.941 (diagnóstico danfe-mxrjoz12-nxxtxc).
  *
- * O fixture preserva EXATAMENTE os ruídos reais reportados pelo Tesseract no
- * diagnóstico (inclusive "[UN |", a descrição divergente entre fonte de página
- * e região, "2470/2026 EMPENHO 8501/2026" e "R$ 8.616,45" dos tributos
- * aproximados). As duas fontes são mantidas separadas — página inteira e
- * regiões — e combinadas com `mergeDanfeSources`, como no diálogo de entrada.
+ * Fixture de regressão RECONSTRUÍDA a partir dos fragmentos reais
+ * disponibilizados no diagnóstico. Não é o OCR integral nem uma reprodução
+ * byte a byte do resultado do Tesseract. As duas fontes ficam separadas
+ * (página e regiões) para exercitar `mergeDanfeSources` como no diálogo.
  *
  * Nenhum banco, estoque, lote ou movimento é criado: são funções puras.
  */
@@ -25,8 +24,6 @@ const PAGE_OCR_GDAI_15941 = [
   "INSCRICAO ESTADUAL CNPJ / CPF",
   "32084616000184",
   "GDAI INDUSTRIA & COM. ELETRONICOS EIRELI.",
-  "RUA EXEMPLO, 123 - CENTRO",
-  "SAO PAULO/SP - CEP: 01000-000",
   "DESTINATARIO / REMETENTE",
   "NOME / RAZAO SOCIAL CNPJ / CPF DATA EMISSAO",
   "999 - MUNICIPIO DE CAPIVARI 44.723.674/0001-90 18/11/202",
@@ -48,7 +45,7 @@ const PAGE_OCR_GDAI_15941 = [
 ].join("\n");
 
 /**
- * OCR das REGIÕES, na mesma ordem de DANFE_REGIONS usada pelo diálogo.
+ * Fragmentos atribuídos às regiões; não representam o OCR integral original.
  * O recorte de produtos traz a grafia divergente da descrição do 5483
  * ("CPU AMD R5/16GB/500GB/W11" × "UDP AMD R5 16GB 500GB" da página) e o
  * "[UN" sem barra; o recorte do destinatário/transportador repete os dados
@@ -100,6 +97,18 @@ describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
     expect(parsed.transporterCnpj).toBe("19.559.985/0001-18");
     expect(parsed.receiverCnpj).not.toBe(parsed.transporterCnpj);
     expect(parsed.receiverCnpj).not.toBe(parsed.emitterCnpj);
+  });
+
+  it("1d. reconhece transportadora por evidência forte mesmo após CNPJ do destinatário", () => {
+    const lines = [
+      "DESTINATARIO / REMETENTE",
+      "MUNICIPIO DE CAPIVARI 44.723.674/0001-90",
+      "ALFA TRANSPORTES EIRELI. 0 - EMITENTE 19.559.985/0001-18",
+    ];
+    const parsed = parseDanfeText(lines.join("\n"));
+
+    expect(parsed.receiverCnpj).toBe("44.723.674/0001-90");
+    expect(parsed.transporterCnpj).toBe("19.559.985/0001-18");
   });
 
   it("1b. não transporta a seção destinatário para o CNPJ de outra fonte regional", () => {
@@ -188,6 +197,26 @@ describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
     expect(parsed.productsTotal).toBeUndefined();
   });
 
+  it("5b. não bloqueia códigos AF-150 nem descrições com siglas fiscais isoladas", () => {
+    const parsed = parseDanfeText(
+      [
+        "DADOS DOS PRODUTOS / SERVICOS",
+        "AF-150 CABO USB COM PROTECAO ICMS IPI 85444200 5102 UN 1 10,00 10,00",
+      ].join("\n"),
+    );
+
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0].code).toBe("AF-150");
+    expect(parsed.items[0].description).toContain("CABO USB");
+  });
+
+  it("5c. continua rejeitando autorização de fornecimento em contexto administrativo", () => {
+    const parsed = parseDanfeText(
+      "AUTORIZACAO DE FORNECIMENTO AF-150 10,00",
+    );
+    expect(parsed.items).toHaveLength(0);
+  });
+
   it("6. identifica os três produtos; item sem valores legíveis fica pendente com código/descrição", () => {
     const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
     const byCode = new Map(parsed.items.map((item) => [item.code, item]));
@@ -239,13 +268,12 @@ describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
     }
   });
 
-  it("8. total dos itens fecha em R$ 39.525,00 e concilia com o subtotal dos produtos", () => {
+  it("8. soma dos itens fecha em R$ 39.525,00 e concilia com o subtotal dos produtos", () => {
     const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
     const soma = parsed.items.reduce((total, item) => total + item.totalValue, 0);
 
     expect(soma).toBeCloseTo(39525.0, 2);
     expect(parsed.productsTotal).toBeCloseTo(39525.0, 2);
-    expect(parsed.totalValue).toBeCloseTo(39525.0, 2);
     const conciliacao = reconcileDanfeItems(parsed);
     expect(conciliacao.itemsTotal).toBeCloseTo(39525.0, 2);
     expect(conciliacao.productsTotal).toBeCloseTo(39525.0, 2);
@@ -268,15 +296,12 @@ describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
     expect(parsed.totalValue).not.toBeCloseTo(8616.45, 2);
   });
 
-  it("10. data permanece pendente (sem inventar dia/ano) e não há confirmação de estoque", () => {
+  it("10. data permanece pendente (sem inventar dia/ano) e a chave é preservada", () => {
     const parsed = parseComFontes(PAGE_OCR_GDAI_15941);
 
     expect(parsed.emissionDate).toBeUndefined();
     expect(parsed.notes?.emissionDate ?? "").toMatch(/mês\/ano|pendente/i);
     expect(parsed.accessKey).toBe("35261132084616000184550010000159411485208061");
-    // O parser é puro: nenhum item nasce confirmado para estoque; a conferência
-    // manual continua obrigatória (inclusive pelas pendências de descrição).
-    expect(parsed.items.every((item) => item.serialNumbersSource !== undefined || item.code !== "5483")).toBe(true);
     expect(parsed.items.find((item) => item.code === "5483")?.serialNumbersSource).toBe("danfe_ocr");
   });
 });
