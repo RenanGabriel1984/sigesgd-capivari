@@ -565,8 +565,8 @@ async function ocrDanfeProductColumns(
       const bandHeight = band.bottom - band.top;
       if (bandHeight < 22 || bandHeight > height * 0.55) continue;
 
-      const top = band.top + 2;
-      const bottom = band.bottom - 2;
+      const top = band.top + 4;
+      const bottom = band.bottom - 4;
       const rowHeight = bottom - top;
       if (rowHeight < 14) continue;
 
@@ -587,7 +587,7 @@ async function ocrDanfeProductColumns(
         { darkThreshold: 140, minimumCoverage: 0.78, yInset: 0.08, mergeGap: 1 },
       );
       for (const ruleX of verticalRules) {
-        for (let dx = -1; dx <= 1; dx++) {
+        for (let dx = -2; dx <= 2; dx++) {
           const xToClear = ruleX + dx;
           if (xToClear < 0 || xToClear >= width) continue;
           for (let rowY = 0; rowY < rowHeight; rowY++) {
@@ -657,7 +657,7 @@ async function ocrDanfeProductColumns(
           // between unit price and total prevents the parser's value window
           // from validating the row.
           if (
-            (column === "unitValue" || column === "totalValue") &&
+            (column === "quantity" || column === "unitValue" || column === "totalValue") &&
             !/^\d+(?:[.,]\d+)?$/.test(text)
           ) continue;
 
