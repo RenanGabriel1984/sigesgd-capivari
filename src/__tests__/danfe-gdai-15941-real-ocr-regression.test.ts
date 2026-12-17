@@ -16,7 +16,7 @@ for (let i = 0; i < 15; i++) {
   SERIALS_5483.push(String(1051265483086 + i));
 }
 
-/** OCR da PÁGINA INTEIRA — linhas como o Tesseract devolveu no diagnóstico. */
+/** Fragmentos atribuídos à página inteira; fixture reconstruída, não OCR integral. */
 const PAGE_OCR_GDAI_15941 = [
   "DANFE N Fe00115941 NOTA FISCAL ELETRONICA SAO PAULO 1",
   "CHAVE DE ACESSO",
