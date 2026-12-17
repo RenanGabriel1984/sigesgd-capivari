@@ -240,4 +240,24 @@ export function detectVerticalRuleColumns(
   flush();
   return centers;
 }
+/**
+ * Assigns a normalized X coordinate to its fiscal column. Compact row crops
+ * can shift the first code token slightly left after border removal; the
+ * supplemental-only gutter keeps those codes from being discarded while the
+ * primary full-table pass retains its stricter boundary.
+ */
+export function findDanfeProductColumn(
+  centerX: number,
+  ranges: ReadonlyArray<{ column: DanfeProductColumnKey; start: number; end: number }>,
+  includeLeftCodeGutter = false,
+): DanfeProductColumnKey | undefined {
+  const match = ranges.find((range) => {
+    const start =
+      includeLeftCodeGutter && range.column === "code"
+        ? Math.min(range.start, 0.015)
+        : range.start;
+    return centerX >= start && centerX < range.end;
+  });
+  return match?.column;
+}
 
