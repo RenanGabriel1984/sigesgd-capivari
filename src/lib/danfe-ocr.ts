@@ -1726,6 +1726,29 @@ export function isDanfeParseBetter(a: DanfeParseResult, b: DanfeParseResult): bo
   return (a.nfeNumber ?? "").length > (b.nfeNumber ?? "").length;
 }
 
+/**
+ * Compara duas orientações da mesma página. A quantidade de campos que
+ * passaram na validação específica tem precedência sobre a pontuação ponderada:
+ * uma linha de item muito valiosa não deve fazer uma página girada 90° vencer
+ * outra que reconheceu mais campos fiscais válidos (destinatário, emitente etc.).
+ * A pontuação ponderada e o desempate estrutural continuam sendo usados quando
+ * as orientações reconhecem a mesma quantidade de campos.
+ */
+export function isDanfeOrientationBetter(
+  candidate: DanfeParseResult,
+  current: DanfeParseResult,
+): boolean {
+  const candidateFields = danfeFieldSummary(candidate).found;
+  const currentFields = danfeFieldSummary(current).found;
+  if (candidateFields !== currentFields) return candidateFields > currentFields;
+
+  const candidateScore = scoreDanfeParseQuality(candidate);
+  const currentScore = scoreDanfeParseQuality(current);
+  if (candidateScore !== currentScore) return candidateScore > currentScore;
+
+  return isDanfeParseBetter(candidate, current);
+}
+
 // ─── Parser principal ─────────────────────────────────────────────────────
 
 type SectionKey = "emitente" | "destinatario" | "transportador" | "expedidor";
@@ -2474,9 +2497,12 @@ function extractEmpenhoNumber(text: string): string | undefined {
 }
 
 function extractProcessNumber(text: string): string | undefined {
+  // Algumas DANFEs imprimem o identificador como "PROCESSO ADMINISTRATIVO Nº
+  // 439/2026". O marcador Nº/No fazia o regex anterior falhar e deixava o
+  // processo vazio mesmo quando o número estava legível no bloco adicional.
   return extractLabeledCode(
     text,
-    /\bPROCESSO(?:\s+ADMINISTRATIVO)?\s*[:\-]?\s*([0-9][0-9.\/-]{2,})/i,
+    /\bPROCESSO(?:\s+ADMINISTRATIVO)?\s*(?:N[º°o.]?\s*)?[:\-]?\s*([0-9][0-9.\/-]{2,})/i,
   );
 }
 
