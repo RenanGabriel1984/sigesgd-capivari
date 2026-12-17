@@ -483,6 +483,97 @@ const DANFE_PRODUCT_FALLBACK_COLUMN_RANGES: ReadonlyArray<{
 ];
 
 /**
+ * Segunda leitura isolada das células numéricas de linhas compactas.
+ *
+ * Na DANFE GDAI, as linhas de mouse/teclado são muito baixas: o PSM 6/11
+ * frequentemente perde UN, quantidade ou centavos. A leitura por célula usa
+ * as coordenadas impressas da própria tabela e whitelist numérica, sem misturar
+ * colunas de base de cálculo/alíquotas. O chamador só substitui valores quando
+ * quantidade × unitário fecha com o total da mesma linha.
+ */
+async function ocrDanfeCompactRowCells(
+  rowCanvas: HTMLCanvasElement,
+  worker: DanfeOcrWorker,
+): Promise<DanfeProductColumnLine[]> {
+  const cells: Array<{
+    column: DanfeProductColumnKey;
+    start: number;
+    end: number;
+    kind: "unit" | "quantity" | "money";
+  }> = [
+    { column: "unit", start: 0.497, end: 0.568, kind: "unit" },
+    { column: "quantity", start: 0.568, end: 0.645, kind: "quantity" },
+    { column: "unitValue", start: 0.645, end: 0.718, kind: "money" },
+    { column: "totalValue", start: 0.718, end: 0.790, kind: "money" },
+  ];
+  const knownUnits = new Set([
+    "UN", "UND", "UNID", "PC", "PÇ", "CX", "KG", "G", "L", "LT", "ML",
+    "MT", "M", "M2", "M3", "PAR", "PCT", "RL", "FD", "KIT",
+  ]);
+  const moneyPattern = /^(?:\d{1,3}(?:\.\d{3})*,\d{2,6}|\d+[,\.]\d{2,6})$/;
+  const output: DanfeProductColumnLine[] = [];
+
+  for (const cell of cells) {
+    const left = Math.max(0, Math.floor(rowCanvas.width * cell.start));
+    const right = Math.min(rowCanvas.width, Math.ceil(rowCanvas.width * cell.end));
+    const cellWidth = right - left;
+    if (cellWidth < 4) continue;
+
+    const crop = document.createElement("canvas");
+    crop.width = cellWidth;
+    crop.height = rowCanvas.height;
+    const cropContext = crop.getContext("2d");
+    if (!cropContext) continue;
+    cropContext.drawImage(
+      rowCanvas,
+      left,
+      0,
+      cellWidth,
+      rowCanvas.height,
+      0,
+      0,
+      cellWidth,
+      rowCanvas.height,
+    );
+
+    const preprocessed = preprocessForOcr(crop);
+    const prepared = upscaleCanvas(
+      preprocessed,
+      Math.ceil(preprocessed.width * 4),
+      4,
+    );
+    await worker.setParameters?.({
+      tessedit_pageseg_mode: "7",
+      preserve_interword_spaces: "1",
+      tessedit_char_whitelist:
+        cell.kind === "unit" ? "ABCDEFGHIJKLMNOPQRSTUVWXYZÇ" : "0123456789,.",
+    });
+    const result = await worker.recognize(prepared);
+    const raw = result.data?.text ?? "";
+    let value: string | undefined;
+
+    if (cell.kind === "unit") {
+      const token = raw.toUpperCase().replace(/[^A-ZÇ]/g, "");
+      const match = [...knownUnits].sort((a, b) => b.length - a.length).find((unit) => token.includes(unit));
+      value = match;
+    } else {
+      const tokens = (raw.replace(/[OoQ]/g, "0").match(/\d+(?:[,.]\d+)?/g) ?? []);
+      if (cell.kind === "quantity") {
+        value = tokens
+          .filter((token) => /^\d{1,6}$/.test(token) && Number(token) > 0)
+          .sort((a, b) => b.length - a.length)[0];
+      } else {
+        value = tokens.find((token) => moneyPattern.test(token) && Number(token.replace(",", ".")) > 0);
+      }
+    }
+
+    if (value) output.push({ column: cell.column, text: value, y: 10, height: 10 });
+  }
+
+  return output;
+}
+
+/**
  * Lê a tabela fiscal como um único bloco para obter caixas de palavras e,
  * em seguida, separa cada palavra pela coluna X impressa na DANFE. As linhas
  * são reconstruídas pela coordenada Y, preservando as linhas de continuação
@@ -706,62 +797,51 @@ async function ocrDanfeProductColumns(
       collectColumnWords(sparseResult, false);
       collectColumnWords(denseResult, true);
 
-      // The GDAI scan consistently renders the compact mouse quantity "15"
-      // as "Is" in full-row PSM 6/11. A narrow numeric-only OCR pass on the
-      // printed quantity cell reads it correctly without mixing prices or
-      // tax-base columns into the row.
-      if (
-        !seenColumns.has("quantity") &&
+      // As linhas compactas (mouse/teclado) recebem uma segunda leitura por
+      // célula: unidade, quantidade, valor unitário e total. Quando o trio
+      // numérico fecha aritmeticamente, substitui tokens livres/ruidosos da
+      // mesma coluna; sem fechamento, só preenche o que estava ausente.
+      const hasCompactItemIdentity =
+        compactSingleLineBand &&
         rowColumnLines.some((line) => line.column === "code" && /^\d{3,6}$/.test(line.text)) &&
-        rowColumnLines.some((line) => line.column === "description" && /[A-Za-zÀ-ÿ]{3}/.test(line.text))
-      ) {
-        // Crop from the already 3× prepared row: the numeric-only pass
-        // then scales the isolated cell by 4× (12× overall), matching the
-        // successful local OCR of the actual scanned mouse row.
-        const quantityLeft = Math.floor(rowPrepared.width * 0.555);
-        const quantityRight = Math.ceil(rowPrepared.width * 0.617);
-        const quantityWidth = quantityRight - quantityLeft;
-        if (quantityWidth > 0) {
-          const quantityCrop = document.createElement("canvas");
-          quantityCrop.width = quantityWidth;
-          quantityCrop.height = rowPrepared.height;
-          const quantityContext = quantityCrop.getContext("2d");
-          if (quantityContext) {
-            quantityContext.drawImage(
-              rowPrepared,
-              quantityLeft,
-              0,
-              quantityWidth,
-              rowPrepared.height,
-              0,
-              0,
-              quantityWidth,
-              rowPrepared.height,
-            );
-            const quantityPreprocessed = preprocessForOcr(quantityCrop);
-            const quantityPrepared = upscaleCanvas(
-              quantityPreprocessed,
-              quantityPreprocessed.width * 4,
-              4,
-            );
-            await worker.setParameters?.({
-              tessedit_pageseg_mode: "7",
-              preserve_interword_spaces: "1",
-              tessedit_char_whitelist: "0123456789,.",
-            });
-            const quantityResult = await worker.recognize(quantityPrepared);
-            const quantityText = (quantityResult.data?.text ?? "")
-              .replace(/[^0-9,.]/g, "")
-              .trim();
-            if (/^\d{1,6}(?:[.,]\d+)?$/.test(quantityText)) {
-              rowColumnLines.push({
-                column: "quantity",
-                text: quantityText,
-                y: compactSingleLineBand ? 10 : rowHeight / 2,
-                height: compactSingleLineBand ? 10 : rowHeight,
-              });
-              seenColumns.add("quantity");
-            }
+        rowColumnLines.some((line) => line.column === "description" && /[A-Za-zÀ-ÿ]{3}/.test(line.text));
+      if (hasCompactItemIdentity) {
+        const cellReads = await ocrDanfeCompactRowCells(rowPrepared, worker);
+        const readByColumn = new Map(cellReads.map((line) => [line.column, line.text]));
+        const quantityText = readByColumn.get("quantity");
+        const unitValueText = readByColumn.get("unitValue");
+        const totalValueText = readByColumn.get("totalValue");
+        const quantity = quantityText ? Number(quantityText) : 0;
+        const unitValue = unitValueText
+          ? Number(unitValueText.replace(/\./g, "").replace(",", "."))
+          : 0;
+        const totalValue = totalValueText
+          ? Number(totalValueText.replace(/\./g, "").replace(",", "."))
+          : 0;
+        const arithmeticCloses =
+          quantity > 0 &&
+          unitValue > 0 &&
+          totalValue > 0 &&
+          Math.abs(quantity * unitValue - totalValue) <=
+            Math.max(0.011, quantity * unitValue * 0.005);
+
+        if (arithmeticCloses) {
+          const fiscalCells = new Set<DanfeProductColumnKey>([
+            "unit",
+            "quantity",
+            "unitValue",
+            "totalValue",
+          ]);
+          for (let index = rowColumnLines.length - 1; index >= 0; index--) {
+            if (fiscalCells.has(rowColumnLines[index].column)) rowColumnLines.splice(index, 1);
+          }
+          rowColumnLines.push(...cellReads);
+          for (const line of cellReads) seenColumns.add(line.column);
+        } else {
+          for (const line of cellReads) {
+            if (seenColumns.has(line.column)) continue;
+            rowColumnLines.push(line);
+            seenColumns.add(line.column);
           }
         }
       }
