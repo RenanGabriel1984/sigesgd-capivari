@@ -35,7 +35,9 @@ export const DANFE_REGIONS = [
   // Tabela fiscal em recorte dedicado: o PSM 6 trata o bloco como tabela
   // uniforme, sem gerar uma segunda leitura sobreposta do mesmo item.
   { key: "produtos", x: 0.02, y: 0.55, w: 0.96, h: 0.22 },
-  { key: "totais", x: 0.6, y: 0.72, w: 0.37, h: 0.1 },
+  // Totais da DANFE ficam ACIMA da tabela de produtos no PDF GDAI escaneado.
+  // O recorte anterior (y=0.72) caía em CÁLCULO DO ISSQN e retornava só ruído.
+  { key: "totais", x: 0.54, y: 0.385, w: 0.45, h: 0.11 },
   { key: "dadosAdicionais", x: 0.03, y: 0.72, w: 0.5, h: 0.22 },
 ] as const;
 
@@ -1293,6 +1295,51 @@ function findItemValueWindow(tokens: string[]): ValueWindow | null {
     if (totalOnly) candidates.push(totalOnly);
   }
 
+  // OCR de tabela compacta pode inserir um glifo isolado entre valor unitário
+  // e total (ex.: UN 15 0,01 5 "0,15"). Só recuperamos quando quantidade,
+  // unidade, os dois preços e a coerência aritmética estão explícitos.
+  if (candidates.length === 0) {
+    for (let i = 1; i <= clean.length - 4; i++) {
+      const first = clean[i];
+      const second = clean[i + 1];
+      const quantityFirst = QUANTITY_TOKEN_RE.test(first) && isUnitToken(second);
+      const unitFirst = QUANTITY_TOKEN_RE.test(second) && isKnownUnit(first);
+      if (!quantityFirst && !unitFirst) continue;
+
+      const quantity = parseQuantity(quantityFirst ? first : second);
+      const unit = normalizedUnit(quantityFirst ? second : first);
+      const priceToken = clean[i + 2];
+      if (!(quantity > 0) || !PRICE_TOKEN_RE.test(priceToken)) continue;
+      const unitValue = parsePrice(priceToken);
+      if (!(unitValue > 0)) continue;
+
+      for (let gap = 1; gap <= 2; gap++) {
+        const totalIndex = i + 3 + gap;
+        if (totalIndex >= clean.length) break;
+        const skipped = clean.slice(i + 3, totalIndex);
+        if (!skipped.every((token) => /^[0-9OoQIl!]{1,2}$/.test(token) || /^[\"'´`|._-]{1,2}$/.test(token))) {
+          continue;
+        }
+        const totalToken = clean[totalIndex];
+        if (!PRICE_TOKEN_RE.test(totalToken)) continue;
+        const totalValue = parsePrice(totalToken);
+        const expected = quantity * unitValue;
+        const tolerance = Math.max(ITEM_TOTAL_TOLERANCE, expected * 0.005);
+        if (!(totalValue > 0) || Math.abs(expected - totalValue) > tolerance) continue;
+
+        candidates.push({
+          start: indexes[i],
+          unit,
+          quantity,
+          unitValue,
+          totalValue,
+        });
+        break;
+      }
+      if (candidates.length) break;
+    }
+  }
+
   if (candidates.length === 0) return null;
   // Colunas numéricas vizinhas podem casar MAIS de uma janela (ex.: "5102 PC
   // 25,0000 52,94" — CFOP + quantidade parecem uma janela falsa). A janela
@@ -1865,11 +1912,27 @@ function findCnpjCandidates(line: string): Array<{ raw: string; formatted: strin
     push(match[0], match.index);
   }
 
-  // Sequências de 14 dígitos sem máscara são aceitas apenas fora de linhas
+  // Sequências de 14 dígitos sem máscara são aceitas fora de linhas
   // numéricas longas, nas quais poderiam ser um fragmento de chave/protocolo.
   if (!hasLongNumericRun) {
     for (const match of line.matchAll(/\d{14}/g)) {
       if (match.index !== undefined) push(match[0], match.index);
+    }
+  } else {
+    // Exceção estreita para DANFEs em que o CNPJ sem máscara e a data ficam
+    // na MESMA linha ("MUNICIPIO DE CAPIVARI 44723674000190 18/11/202").
+    // A data concatena dígitos ao CNPJ e aciona o bloqueio de sequência longa.
+    // Só recuperamos com rótulo/identidade de parte antes do CNPJ, data
+    // imediatamente depois e DV válido; fragmentos de chave continuam fora.
+    const hasPartyContext =
+      /\b(?:MUNIC[IÍ]PIO|PREFEITURA|DESTINAT[ÁA]RIO|REMETENTE|EMITENTE)\b/i.test(line);
+    if (hasPartyContext) {
+      for (const match of line.matchAll(/\d{14}/g)) {
+        if (match.index === undefined) continue;
+        const suffix = line.slice(match.index + match[0].length);
+        if (!/^\s+\d{1,2}\s*[/.\-]\s*\d{1,2}(?:\s*[/.\-]\s*\d{1,4})?\b/.test(suffix)) continue;
+        push(match[0], match.index);
+      }
     }
   }
 
@@ -1962,7 +2025,7 @@ const EDGE_RESIDUE_RE =
 function stripEdgeResidue(token: string): string {
   // Colchetes/parênteses/chaves abertos nas bordas (ex.: "[UN" do OCR) são
   // pontuação residual: removê-los reconhece a unidade sem alterar valores.
-  return token.replace(/^[[({]+/, "").replace(EDGE_RESIDUE_RE, "");
+  return token.replace(/^[[({]+/, "").replace(EDGE_RESIDUE_RE, "").replace(/^[“”‘’]+|[“”‘’]+$/g, "");
 }
 
 /**
@@ -2425,6 +2488,65 @@ function findHeaderEmissionDate(
   return undefined;
 }
 
+function findEmissionDayMonthNearLabel(
+  lines: string[],
+  key: AccessKeyParts,
+): { value: string; completeYear: boolean } | undefined {
+  for (let index = 0; index < lines.length; index++) {
+    // O rótulo precisa ser pesquisado no texto ORIGINAL: normalizeDigitGlyphs
+    // transforma S/O em 5/0 e corromperia "EMISSÃO" antes da identificação.
+    const line = lines[index];
+    const label = line.match(EMISSION_LABEL);
+    if (!label) continue;
+
+    const labelEnd = (label.index ?? 0) + label[0].length;
+    const fragments = [line.slice(labelEnd)];
+    for (let step = 1; step <= 2 && index + step < lines.length; step++) {
+      const next = lines[index + step];
+      if (/DATA\s+DA\s+SA[IÍ]DA|DATA\s+DE\s+ENTRADA|PROTOCOLO/i.test(next)) break;
+      fragments.push(next);
+    }
+    // Só depois de localizar o campo explícito normalizamos glifos do trecho
+    // numérico; nomes e rótulos ficam intocados.
+    const evidence = normalizeDigitGlyphs(fragments.join(" "));
+    const datePattern = /\b(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?:\s*[/.\-]\s*(\d{1,4}))?\b/g;
+    for (const date of evidence.matchAll(datePattern)) {
+      const day = Number(date[1]);
+      const month = Number(date[2]);
+      if (!(day >= 1 && day <= 31) || month !== key.month) continue;
+
+      const rawYear = date[3];
+      let year = key.year;
+      let completeYear = false;
+      if (rawYear && rawYear.length >= 4) {
+        year = Number(rawYear);
+        completeYear = true;
+      } else if (rawYear && rawYear.length === 2) {
+        year = 2000 + Number(rawYear);
+        completeYear = true;
+      } else if (rawYear && !String(key.year).startsWith(rawYear)) {
+        // Ano parcial só é completado pela chave quando seus dígitos iniciais
+        // são compatíveis com o ano codificado na própria chave.
+        continue;
+      }
+
+      if (year !== key.year) continue;
+      const check = new Date(Date.UTC(year, month - 1, day));
+      if (
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day
+      ) continue;
+
+      return {
+        value: String(year) + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0"),
+        completeYear,
+      };
+    }
+  }
+  return undefined;
+}
+
 function extractEmissionDate(
   lines: string[],
   key?: AccessKeyParts,
@@ -2463,6 +2585,18 @@ function extractEmissionDate(
   }
 
   if (key) {
+    // Algumas DANFEs escaneadas deixam o ano cortado na borda direita:
+    // quando DIA/MÊS aparecem junto ao rótulo explícito DATA DE EMISSÃO,
+    // completamos o ano somente com o AAMM da chave válida.
+    const labelledDayMonth = findEmissionDayMonthNearLabel(lines, key);
+    if (labelledDayMonth) {
+      return {
+        value: labelledDayMonth.value,
+        note: labelledDayMonth.completeYear
+          ? "Data encontrada no campo DATA DE EMISSÃO e conferida com o AAMM da chave — confira visualmente."
+          : "Dia/mês lidos junto ao rótulo DATA DE EMISSÃO; ano completado pela chave (" + formatAamm(key) + ") — confira visualmente.",
+      };
+    }
     const hit = findHeaderEmissionDate(lines, key);
     if (hit) {
       return {
@@ -3655,7 +3789,10 @@ export function parseDanfeText(
 
     // Evidência forte de transportadora prevalece mesmo quando o CNPJ do
     // destinatário já foi lido. Não depende do estado anterior do campo.
-    if (TRANSPORTER_LINE_STRONG.test(line)) {
+    if (
+      TRANSPORTER_LINE_STRONG.test(line) ||
+      (TRANSPORTER_LINE_HINT.test(line) && findCnpjCandidates(line).length > 0)
+    ) {
       section = "transportador";
     }
     // Sem seção explícita nesta fonte, a linha não é atribuída a nenhuma parte
@@ -3718,6 +3855,49 @@ export function parseDanfeText(
     const address = cleanAddress(labeledAddress ? labeledAddress[1] : streetAddress);
     if (address && !data.address) data.address = address;
   });
+
+  // Recuperação conservadora por identidade explícita da parte. Em DANFEs
+  // escaneadas, o OCR pode perder o título da seção e atribuir o CNPJ da
+  // transportadora ao destinatário. Uma linha com "MUNICIPIO DE CAPIVARI"
+  // mais um CNPJ com DV válido identifica o destinatário; uma linha com
+  // "TRANSPORTES/TRANSPORTADORA" mais CNPJ identifica o transportador.
+  // Só promovemos quando há exatamente um CNPJ distinto por identidade.
+  const municipalRecipientCnpjs = new Map<string, { formatted: string; raw: string; index: number }>();
+  const transporterPartyCnpjs = new Map<string, { formatted: string; raw: string; index: number }>();
+  lines.forEach((line, index) => {
+    const candidates = findCnpjCandidates(line);
+    if (candidates.length !== 1) return;
+    const candidate = candidates[0];
+    const digits = digitsFromOcr(candidate.raw);
+    if (/\bMUNIC[IÍ]PIO\s+DE\s+CAPIVARI\b|\bPREFEITURA\s+MUNICIPAL\s+DE\s+CAPIVARI\b/i.test(line)) {
+      municipalRecipientCnpjs.set(digits, { ...candidate, index });
+    }
+    if (TRANSPORTER_LINE_HINT.test(line)) {
+      transporterPartyCnpjs.set(digits, { ...candidate, index });
+    }
+  });
+  if (municipalRecipientCnpjs.size === 1) {
+    const recipient = [...municipalRecipientCnpjs.values()][0];
+    sections.destinatario.cnpj = recipient.formatted;
+    sections.destinatario.cnpjIndex = recipient.index;
+    const recipientName = candidateNameFromLine(lines[recipient.index].replace(recipient.raw, " "));
+    // A frase "MUNICIPIO DE CAPIVARI" foi lida na mesma linha do CNPJ
+    // validado; é evidência explícita e prevalece sobre um nome parcial que o
+    // OCR possa ter atribuído incorretamente a esta seção.
+    sections.destinatario.name = recipientName ?? "MUNICIPIO DE CAPIVARI";
+    sections.destinatario._pendingNameReason = undefined;
+    if (!sectionIndexes.destinatario.includes(recipient.index)) {
+      sectionIndexes.destinatario.push(recipient.index);
+    }
+  }
+  if (transporterPartyCnpjs.size === 1) {
+    const transporter = [...transporterPartyCnpjs.values()][0];
+    sections.transportador.cnpj = transporter.formatted;
+    sections.transportador.cnpjIndex = transporter.index;
+    if (!sectionIndexes.transportador.includes(transporter.index)) {
+      sectionIndexes.transportador.push(transporter.index);
+    }
+  }
 
   for (const key of Object.keys(sections) as SectionKey[]) {
     const data = sections[key];
