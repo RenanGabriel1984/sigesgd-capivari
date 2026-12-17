@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignDanfeProductColumnLines, detectHorizontalRuleCenters, detectVerticalRuleColumns } from "@/lib/danfe-columns";
+import { alignDanfeProductColumnLines, detectHorizontalRuleCenters, detectVerticalRuleColumns, findDanfeProductColumn } from "@/lib/danfe-columns";
 
 describe("DANFE product table column reconstruction", () => {
   it("aligns independent columns into item rows without shifting values", () => {
@@ -117,5 +117,20 @@ describe("DANFE vertical rule detection", () => {
     }
 
     expect(detectVerticalRuleColumns(pixels, width, height)).toEqual([6, 25]);
+  });
+});
+
+describe("DANFE fiscal column assignment", () => {
+  const ranges = [
+    { column: "code" as const, start: 0.045, end: 0.145 },
+    { column: "description" as const, start: 0.145, end: 0.372 },
+    { column: "ncm" as const, start: 0.372, end: 0.433 },
+  ];
+
+  it("keeps the primary boundary strict and admits a code shifted into the left gutter only in fallback mode", () => {
+    expect(findDanfeProductColumn(0.037, ranges)).toBeUndefined();
+    expect(findDanfeProductColumn(0.037, ranges, true)).toBe("code");
+    expect(findDanfeProductColumn(0.18, ranges, true)).toBe("description");
+    expect(findDanfeProductColumn(0.40, ranges, true)).toBe("ncm");
   });
 });
