@@ -2751,8 +2751,60 @@ const DANFE_SERIAL_LABEL =
 const DANFE_SERIAL_STOP =
   /^(?:C[ÁA]LCULO\s+DO\s+IMPOSTO|TRANSPORTADOR|DADOS\s+ADICIONAIS|FATURA|PROTOCOLO|RESERVADO\s+AO\s+FISCO|VALOR\s+TOTAL|BASE\s+DE\s+C[ÁA]LCULO|ICMS\s+SUBSTITUI[ÇC][ÃA]O|OBSERVA[ÇC][ÕO]ES|EDI?TAL\b|PREG[AÃ]O\b|PROCESSO\b|EMPENHO\b|\bAF\b|DPI\b)/i;
 
+const DANFE_SERIAL_FISCAL_PREFIX =
+  /^(?:NCM|CST|CFOP|ICMS|PIS|COFINS|IPI|CNPJ|CPF|CEP|NFE|DANFE|CHAVE|PROTOCOLO)\b/i;
+const DANFE_SPEC_TOKEN =
+  /^\d+(?:[.,]\d+)?(?:DPI|GB|TB|MB|KB|GHZ|MHZ|HZ|W|V|A|MM|CM|KG|ML|POL|UN|PCS?|RPM|FPS|BT|USB|HDMI|VGA|DDR|SSD|HDD|RGB|LAN|WIFI|POLEGADAS?)$/i;
+
+/**
+ * Validação contextual de candidato a número de série de equipamento.
+ * A parte alfanumérica só é aceita dentro de um bloco explicitamente rotulado
+ * SÉRIE(S) (allowAlphanumeric=true). Fora desse bloco, só passa token numérico.
+ * Especificações (1200DPI, 16GB), NCM, CFOP, CNPJ, CPF, datas e valores são
+ * descartados mesmo dentro do bloco.
+ */
+function isPlausibleSerialToken(rawToken: string, allowAlphanumeric: boolean): boolean {
+  const token = rawToken.replace(/^[-._/]+|[-._/]+$/g, "");
+  if (token.length < 6 || token.length > 40) return false;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(token)) return false;
+  if (!/\d/.test(token)) return false;
+  if (DANFE_SERIAL_FISCAL_PREFIX.test(token)) return false;
+  // CNPJ/CPF formatados, datas e valores monetários não são série.
+  if (/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/.test(token)) return false;
+  if (/^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(token)) return false;
+  if (/^\d{2}\/\d{2}\/\d{2,4}$/.test(token)) return false;
+  if (/^\d{1,3}(?:\.\d{3})+$/.test(token) || /^\d+[.,]\d{1,2}$/.test(token)) return false;
+  // Especificações coladas como "1200DPI", "16GB" ou dimensões "1920X1080".
+  if (DANFE_SPEC_TOKEN.test(token)) return false;
+  if (/^\d+(?:[xX×]\d+)+$/.test(token)) return false;
+
+  if (/^\d+$/.test(token)) {
+    // NCM de 8 dígitos, CFOP (curto) e CPF/CNPJ crus (11/14 dígitos) ficam fora.
+    if (token.length === 8 || token.length === 11 || token.length === 14) return false;
+    return true;
+  }
+  if (!allowAlphanumeric) return false;
+  return /[A-Za-z]/.test(token);
+}
+
+/**
+ * Separa séries coladas por hífen somente quando cada segmento é, por si só,
+ * um identificador completo (>= 8 caracteres e com dígito). Assim
+ * "1051265483086-1051265483092" vira duas séries, mas o hífen interno de uma
+ * série como "AB-12345678" é preservado.
+ */
+function splitSerialToken(token: string): string[] {
+  const parts = token.split(/-+/).filter(Boolean);
+  if (parts.length < 2) return [token];
+  const cleanedParts = parts.map((part) => part.replace(/^[-._/]+|[-._/]+$/g, ""));
+  const independent = cleanedParts.every(
+    (part) => part.length >= 8 && /\d/.test(part) && /^[A-Za-z0-9][A-Za-z0-9._]*$/.test(part),
+  );
+  return independent ? cleanedParts : [token];
+}
+
 /** Linha que só contém números de série/pontuação (continuação do bloco de séries). */
-function isSerialOnlyContinuation(line: string): boolean {
+function isSerialOnlyContinuation(line: string, allowAlphanumeric = false): boolean {
   if (DANFE_SERIAL_LABEL.test(line)) return false;
   const normalized = line.replace(/[–—−]/g, "-");
   const tokens = normalized
@@ -2763,11 +2815,9 @@ function isSerialOnlyContinuation(line: string): boolean {
   let serialCount = 0;
   for (const token of tokens) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(token)) return false;
-    const parts = token.split(/-+/).filter(Boolean);
-    const candidates = parts.length > 1 && parts.every((part) => part.length >= 6 && /\d/.test(part)) ? parts : [token];
-    for (const part of candidates) {
-      if (part.length < 6 || part.length > 40) return false;
-      if (!/^\d+$/.test(part)) return false;
+    const candidates = splitSerialToken(token);
+    for (const candidate of candidates) {
+      if (!isPlausibleSerialToken(candidate, allowAlphanumeric)) return false;
     }
     serialCount += candidates.length;
   }
@@ -2775,10 +2825,10 @@ function isSerialOnlyContinuation(line: string): boolean {
 }
 
 /** Reconhece uma nova linha de produto mesmo quando seus valores ainda não foram interpretados. */
-function startsAnotherDanfeItem(line: string): boolean {
+function startsAnotherDanfeItem(line: string, allowAlphanumericSerials = false): boolean {
   // Continuação do bloco de séries ("1051265483091 - 1051265483092 -") não é
   // item: o bloco precisa continuar atravessando as quebras de linha.
-  if (isSerialOnlyContinuation(line)) return false;
+  if (isSerialOnlyContinuation(line, allowAlphanumericSerials)) return false;
   const tokens = splitItemTokens(line);
   if (
     parseItemTokens(tokens) ||
@@ -2803,34 +2853,20 @@ function startsAnotherDanfeItem(line: string): boolean {
  * quebras de linha e hífens como separadores (inclusive colados entre séries),
  * sem juntar duas séries em um único candidato nem capturar NCM/valores.
  */
-function readSerialCandidates(raw: string): string[] {
+function readSerialCandidates(raw: string, allowAlphanumeric = true): string[] {
   const normalized = raw.replace(/[–—−]/g, "-");
   const roughTokens = normalized.match(/[A-Za-z0-9][A-Za-z0-9._/-]*/g) ?? [];
   const out: string[] = [];
   const accept = (value: string) => {
     const cleaned = value.replace(/^[-._/]+|[-._/]+$/g, "");
-    if (cleaned.length < 6 || cleaned.length > 40) return;
-    if (!/\d/.test(cleaned)) return;
-    // Número de série de equipamento neste fluxo é numérico. Descarta tokens
-    // mistos como "1200DPI" e rótulos alfanuméricos (edital, pregão, AF…).
-    if (!/^\d+$/.test(cleaned)) return;
-    if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(cleaned)) return;
-    // NCM isolado de 8 dígitos não é número de série de equipamento.
-    if (/^\d{8}$/.test(cleaned)) return;
-    // Valores monetários colados ("39.524,70") não entram no bloco de séries.
-    if (/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(cleaned)) return;
+    if (!isPlausibleSerialToken(cleaned, allowAlphanumeric)) return;
     out.push(cleaned);
   };
 
   for (const rawToken of roughTokens) {
     const token = rawToken.replace(/^[-._/]+|[-._/]+$/g, "");
     if (!token) continue;
-    const parts = token.split(/-+/).filter(Boolean);
-    if (parts.length > 1 && parts.every((part) => part.length >= 6 && /\d/.test(part))) {
-      parts.forEach(accept);
-    } else {
-      accept(token);
-    }
+    splitSerialToken(token).forEach(accept);
   }
   return out;
 }
@@ -2851,7 +2887,7 @@ function extractItemSerialNumbers(
 
   for (let index = Math.max(0, itemStartIndex); index < end; index++) {
     const line = lines[index];
-    if (index > itemStartIndex && startsAnotherDanfeItem(line)) break;
+    if (index > itemStartIndex && startsAnotherDanfeItem(line, readingSerials)) break;
     if (DANFE_SERIAL_STOP.test(line)) break;
 
     const label = line.match(DANFE_SERIAL_LABEL);
@@ -2865,7 +2901,7 @@ function extractItemSerialNumbers(
       const upper = line.toUpperCase();
       if (
         /\b(?:PROCESSO|EDITAL|DPI|CNPJ|CPF|VALOR|TOTAL|BASE|ICMS|PIS|COFINS|OBSERVA)/.test(upper) ||
-        (!isSerialOnlyContinuation(line) && /[A-Za-zÀ-ÿ]{4,}/.test(line) && !/^[A-Za-z0-9._/-]+$/.test(line))
+        (!isSerialOnlyContinuation(line, true) && /[A-Za-zÀ-ÿ]{4,}/.test(line) && !/^[A-Za-z0-9._/-]+$/.test(line))
       ) {
         break;
       }
@@ -2874,7 +2910,7 @@ function extractItemSerialNumbers(
       continue;
     }
 
-    found.push(...readSerialCandidates(serialText));
+    found.push(...readSerialCandidates(serialText, readingSerials));
   }
 
   const seen = new Set<string>();

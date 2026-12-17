@@ -2,8 +2,9 @@
  * Regressão com os trechos de OCR efetivamente capturados na importação real
  * da DANFE GDAI NF-e 15.941 (diagnóstico danfe-mxqhvqcm-yg6ls2).
  *
- * O fixture é textual e contém apenas as linhas relevantes do diagnóstico;
- * não contém o PDF, o binário da DANFE nem o OCR integral.
+ * O fixture é uma reprodução textual de trechos selecionados do diagnóstico;
+ * não é o PDF integral nem resultado de uma execução automatizada do OCR
+ * sobre o PDF.
  */
 import { describe, expect, it } from "vitest";
 import { parseDanfeText } from "@/lib/danfe-ocr";
@@ -38,6 +39,21 @@ const OCR_GDAI_15941 = [
   "VALOR TOTAL DOS PRODUTOS: 39.525,00",
   "VALOR TOTAL DA NOTA: 39.525,00",
   "PROTOCOLO DE AUTORIZACAO DE USO: 35261132084616000184550010000159411485208061 18/11/2026 10:00:00",
+].join("\n");
+
+/**
+ * Cenário SINTÉTICO (não é OCR real): lista fictícia de séries alfanuméricas
+ * com ruído de especificação (1200DPI) e NCM (84716053).
+ */
+const OCR_SINTETICO_ALFANUMERICO = [
+  "DANFE N Fe00199001 NOTA FISCAL ELETRONICA SAO PAULO 1",
+  "DADOS DOS PRODUTOS / SERVICOS",
+  "901 NOBREAK UPS 1200DPI 85044010 5102 UN 3 100,00 300,00",
+  "SERIE(s): SNABC1234567 - 84716053 - CNB9876543210 -",
+  "A1B2C3D4E5F6",
+  "902 MOUSE USB 84716053 5102 UN 1 0,01 0,01",
+  "VALOR TOTAL DOS PRODUTOS: 300,01",
+  "VALOR TOTAL DA NOTA: 300,01",
 ].join("\n");
 
 describe("R GDAI 15941 — regressão do OCR real", () => {
@@ -107,5 +123,42 @@ describe("R GDAI 15941 — regressão do OCR real", () => {
     for (const item of otherItems) {
       expect(item.serialNumbers ?? []).toHaveLength(0);
     }
+  });
+
+  it("cenário sintético: extrai séries alfanuméricas e ignora 1200DPI e 84716053", () => {
+    const parsed = parseDanfeText(OCR_SINTETICO_ALFANUMERICO);
+    const item901 = parsed.items.find((item) => item.code === "901");
+    const item902 = parsed.items.find((item) => item.code === "902");
+    expect(item901?.serialNumbers).toEqual([
+      "SNABC1234567",
+      "CNB9876543210",
+      "A1B2C3D4E5F6",
+    ]);
+    expect(item901?.serialNumbers).not.toContain("1200DPI");
+    expect(item901?.serialNumbers).not.toContain("84716053");
+    expect(item902?.serialNumbers ?? []).toHaveLength(0);
+  });
+
+  it("cenário sintético: continuação em outra linha preserva todas as séries sem duplicar", () => {
+    const parsed = parseDanfeText(OCR_SINTETICO_ALFANUMERICO);
+    const serials = parsed.items.find((item) => item.code === "901")?.serialNumbers ?? [];
+    expect(serials).toHaveLength(3);
+    expect(new Set(serials).size).toBe(3);
+    expect(serials[2]).toBe("A1B2C3D4E5F6");
+  });
+
+  it("cenário sintético: não divide série com hífen interno", () => {
+    const parsed = parseDanfeText(
+      [
+        "DADOS DOS PRODUTOS / SERVICOS",
+        "901 NOBREAK UPS 85044010 5102 UN 1 100,00 100,00",
+        "SERIE(s): AB-12345678",
+        "902 MOUSE USB 84716053 5102 UN 1 0,01 0,01",
+      ].join("\n"),
+    );
+    const item901 = parsed.items.find((item) => item.code === "901");
+    const item902 = parsed.items.find((item) => item.code === "902");
+    expect(item901?.serialNumbers).toEqual(["AB-12345678"]);
+    expect(item902?.serialNumbers ?? []).toHaveLength(0);
   });
 });
