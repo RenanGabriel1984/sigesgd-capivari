@@ -93,3 +93,29 @@ describe("DANFE horizontal rule detection", () => {
     expect(detectHorizontalRuleCenters(pixels, width, height)).toEqual([]);
   });
 });
+
+
+describe("DANFE vertical rule detection", () => {
+  it("finds table separators and ignores ordinary text strokes", () => {
+    const width = 40;
+    const height = 30;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = 255;
+      pixels[i * 4 + 3] = 255;
+    }
+    for (const x of [5, 6, 25]) {
+      for (let y = 2; y < 28; y++) {
+        const offset = (y * width + x) * 4;
+        pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 0;
+      }
+    }
+    // A short text stroke does not occupy enough of the row height.
+    for (let y = 10; y < 20; y++) {
+      const offset = (y * width + 15) * 4;
+      pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 0;
+    }
+
+    expect(detectVerticalRuleColumns(pixels, width, height)).toEqual([6, 25]);
+  });
+});
