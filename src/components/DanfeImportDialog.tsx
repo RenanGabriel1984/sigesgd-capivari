@@ -453,6 +453,26 @@ const DANFE_PRODUCT_COLUMN_RANGES: ReadonlyArray<{
   { column: "totalValue", start: 0.699, end: 0.774 },
 ];
 
+// Geometry observed in the scanned GDAI DANFE compact row crop. The standard
+// full-table pass retains the broader standard ranges above; the isolated-row
+// fallback uses its own bounds because the scan places code/description and
+// the quantity/price baselines slightly left/right of those nominal bounds.
+const DANFE_PRODUCT_FALLBACK_COLUMN_RANGES: ReadonlyArray<{
+  column: DanfeProductColumnKey;
+  start: number;
+  end: number;
+}> = [
+  { column: "code", start: 0.015, end: 0.115 },
+  { column: "description", start: 0.115, end: 0.372 },
+  { column: "ncm", start: 0.372, end: 0.433 },
+  { column: "cst", start: 0.433, end: 0.473 },
+  { column: "cfop", start: 0.473, end: 0.520 },
+  { column: "unit", start: 0.520, end: 0.565 },
+  { column: "quantity", start: 0.565, end: 0.640 },
+  { column: "unitValue", start: 0.640, end: 0.755 },
+  { column: "totalValue", start: 0.755, end: 0.835 },
+];
+
 /**
  * Lê a tabela fiscal como um único bloco para obter caixas de palavras e,
  * em seguida, separa cada palavra pela coluna X impressa na DANFE. As linhas
@@ -595,8 +615,8 @@ async function ocrDanfeProductColumns(
         const centerX = ((bbox.x0 + bbox.x1) / 2) / rowPrepared.width;
         const column = findDanfeProductColumn(
           centerX,
-          DANFE_PRODUCT_COLUMN_RANGES,
-          true,
+          DANFE_PRODUCT_FALLBACK_COLUMN_RANGES,
+          false,
         );
         if (!column) continue;
         rowColumnLines.push({
