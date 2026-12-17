@@ -35,7 +35,9 @@ export const DANFE_REGIONS = [
   // Tabela fiscal em recorte dedicado: o PSM 6 trata o bloco como tabela
   // uniforme, sem gerar uma segunda leitura sobreposta do mesmo item.
   { key: "produtos", x: 0.02, y: 0.55, w: 0.96, h: 0.22 },
-  { key: "totais", x: 0.6, y: 0.72, w: 0.37, h: 0.1 },
+  // Totais da DANFE ficam ACIMA da tabela de produtos no PDF GDAI escaneado.
+  // O recorte anterior (y=0.72) caía em CÁLCULO DO ISSQN e retornava só ruído.
+  { key: "totais", x: 0.54, y: 0.385, w: 0.45, h: 0.11 },
   { key: "dadosAdicionais", x: 0.03, y: 0.72, w: 0.5, h: 0.22 },
 ] as const;
 
