@@ -552,14 +552,21 @@ async function ocrDanfeProductColumns(
       { darkThreshold: 150, minimumCoverage: 0.5, xInset: 0.01, mergeGap: 2 },
     );
 
+    // Process both enclosed bands and the trailing band. In this scanned DANFE
+    // the keyboard line is tall (large blank tax cells) and reaches the bottom
+    // of the product crop, so it has no lower rule inside the crop.
+    const bands: Array<{ top: number; bottom: number }> = [];
     for (let index = 0; index < rules.length - 1; index++) {
-      const bandHeight = rules[index + 1] - rules[index];
-      // The large CPU/serial row stays in the column pass. Compact header and
-      // item bands are cheap to retry; headings are discarded by the parser.
-      if (bandHeight < 22 || bandHeight > height * 0.22) continue;
+      bands.push({ top: rules[index], bottom: rules[index + 1] });
+    }
+    if (rules.length) bands.push({ top: rules[rules.length - 1], bottom: height - 2 });
 
-      const top = rules[index] + 2;
-      const bottom = rules[index + 1] - 2;
+    for (const band of bands) {
+      const bandHeight = band.bottom - band.top;
+      if (bandHeight < 22 || bandHeight > height * 0.55) continue;
+
+      const top = band.top + 2;
+      const bottom = band.bottom - 2;
       const rowHeight = bottom - top;
       if (rowHeight < 14) continue;
 
@@ -570,9 +577,8 @@ async function ocrDanfeProductColumns(
       if (!rowContext) continue;
       rowContext.drawImage(crop, 0, top, width, rowHeight, 0, 0, width, rowHeight);
 
-      // Grid borders are continuous strokes and can be mistaken for digits
-      // (e.g. the left border turns product code 476 into 1476). Erase only
-      // near-full-height vertical rules; normal glyph strokes are shorter.
+      // Remove continuous table borders before OCR. Without this, the left
+      // border is frequently read as an extra leading digit (1476 vs 476).
       const rowPixels = rowContext.getImageData(0, 0, width, rowHeight);
       const verticalRules = detectVerticalRuleColumns(
         rowPixels.data,
@@ -601,42 +607,71 @@ async function ocrDanfeProductColumns(
         rowPreprocessed,
         Math.ceil(rowPreprocessed.width * desiredScale),
       );
-      await worker.setParameters?.({
-        tessedit_pageseg_mode: "6",
-        preserve_interword_spaces: "1",
-      });
-      const rowResult = await worker.recognize(rowPrepared);
       const rowScale = rowPrepared.width / rowCrop.width;
-      const rowColumnLines: DanfeProductColumnLine[] = [];
-      for (const word of rowResult.data?.words ?? []) {
-        const text = word.text?.trim();
-        const bbox = word.bbox;
-        if (!text || !bbox) continue;
-        const centerX = ((bbox.x0 + bbox.x1) / 2) / rowPrepared.width;
-        const column = findDanfeProductColumn(
-          centerX,
-          DANFE_PRODUCT_FALLBACK_COLUMN_RANGES,
-          false,
-        );
-        if (!column) continue;
-        rowColumnLines.push({
-          column,
-          text,
-          y: ((bbox.y0 + bbox.y1) / 2) / rowScale,
-          height: Math.max(1, (bbox.y1 - bbox.y0) / rowScale),
+
+      const runRowRecognition = async (pageSegMode: "6" | "11") => {
+        await worker.setParameters?.({
+          tessedit_pageseg_mode: pageSegMode,
+          preserve_interword_spaces: "1",
         });
-      }
+        return worker.recognize(rowPrepared);
+      };
+
+      // PSM 11 separates noisy table cells better for short rows and currency;
+      // PSM 6 often recovers compact unit cells (e.g. OCR "GUN" for "UN").
+      const sparseResult = await runRowRecognition("11");
+      const denseResult = await runRowRecognition("6");
+      const rowColumnLines: DanfeProductColumnLine[] = [];
+      const seenColumns = new Set<DanfeProductColumnKey>();
+
+      const collectColumnWords = (
+        result: Awaited<ReturnType<typeof runRowRecognition>>,
+        fillMissingColumnsOnly: boolean,
+      ) => {
+        for (const word of result.data?.words ?? []) {
+          let text = word.text?.trim();
+          const bbox = word.bbox;
+          if (!text || !bbox) continue;
+
+          const centerX = ((bbox.x0 + bbox.x1) / 2) / rowPrepared.width;
+          const column = findDanfeProductColumn(
+            centerX,
+            DANFE_PRODUCT_FALLBACK_COLUMN_RANGES,
+            false,
+          );
+          if (!column) continue;
+          if (fillMissingColumnsOnly && seenColumns.has(column)) continue;
+
+          // The isolated unit cell is "UN" on the page; in PSM 6 the left
+          // table stroke is sometimes attached as "GUN". Drop only that
+          // single leading OCR glyph in the known unit column.
+          if (column === "unit" && /^GUN$/i.test(text)) text = "UN";
+
+          rowColumnLines.push({
+            column,
+            text,
+            y: ((bbox.y0 + bbox.y1) / 2) / rowScale,
+            height: Math.max(1, (bbox.y1 - bbox.y0) / rowScale),
+          });
+          seenColumns.add(column);
+        }
+      };
+
+      collectColumnWords(sparseResult, false);
+      collectColumnWords(denseResult, true);
 
       const alignedRowText = rowColumnLines.length
         ? alignDanfeProductColumnLines(rowColumnLines, Math.max(7, 9 / rowScale)).join("\n")
         : "";
       const rowCandidates = [
         alignedRowText,
-        rowResult.data?.text?.trim() ?? "",
+        sparseResult.data?.text?.trim() ?? "",
+        denseResult.data?.text?.trim() ?? "",
       ].filter(Boolean);
+
       for (const rowText of rowCandidates) {
         const rowParsed = parseDanfeText(
-          `DADOS DOS PRODUTOS / SERVICOS\\n${rowText}`,
+          `DADOS DOS PRODUTOS / SERVICOS\n${rowText}`,
         );
         const newCodes = rowParsed.items
           .map((item) => item.code)
