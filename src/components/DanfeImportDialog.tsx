@@ -363,7 +363,10 @@ async function runTesseractOcr(
 ): Promise<string> {
   // PSM 6 (bloco uniforme) é aplicado à tabela de produtos e resetado nas
   // demais regiões. Isso evita que um modo de página anterior contamine a leitura.
-  await worker.setParameters?.({ tessedit_pageseg_mode: pageSegMode });
+  await worker.setParameters?.({
+    tessedit_pageseg_mode: pageSegMode,
+    tessedit_char_whitelist: "",
+  });
   const preprocessed = preprocessForOcr(canvas);
   const prepared =
     preprocessed.width < MIN_OCR_WIDTH
@@ -513,6 +516,7 @@ async function ocrDanfeProductColumns(
   await worker.setParameters?.({
     tessedit_pageseg_mode: "6",
     preserve_interword_spaces: "1",
+    tessedit_char_whitelist: "",
   });
   const result = await worker.recognize(prepared);
   const words = result.data?.words ?? [];
@@ -635,6 +639,7 @@ async function ocrDanfeProductColumns(
         await worker.setParameters?.({
           tessedit_pageseg_mode: pageSegMode,
           preserve_interword_spaces: "1",
+          tessedit_char_whitelist: "",
         });
         return worker.recognize(rowPrepared);
       };
