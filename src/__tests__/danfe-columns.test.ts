@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignDanfeProductColumnLines, detectHorizontalRuleCenters } from "@/lib/danfe-columns";
+import { alignDanfeProductColumnLines, detectHorizontalRuleCenters, detectVerticalRuleColumns } from "@/lib/danfe-columns";
 
 describe("DANFE product table column reconstruction", () => {
   it("aligns independent columns into item rows without shifting values", () => {
