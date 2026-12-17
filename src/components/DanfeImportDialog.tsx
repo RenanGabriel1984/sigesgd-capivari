@@ -42,6 +42,7 @@ import {
   type PdfLayerStage,
 } from "@/lib/danfe-diagnostics";
 import {
+  isDanfeOrientationBetter,
   isDanfeParseBetter,
 } from "@/lib/danfe-ocr";
 import { decodeDanfeAccessKeyBarcode } from "@/lib/danfe-barcode";
@@ -411,10 +412,10 @@ async function ocrPageWithBestOrientation(
       textCharacters: text.length,
     });
 
-    const isBetter =
-      !best ||
-      score > best.score ||
-      (score === best.score && isDanfeParseBetter(parsed, best.parsed));
+    // A rotação deve maximizar primeiro os campos fiscais validados.
+    // Só quando duas orientações reconhecem a mesma quantidade de campos a
+    // pontuação ponderada por itens/chave e o desempate estrutural decidem.
+    const isBetter = !best || isDanfeOrientationBetter(parsed, best.parsed);
     if (isBetter) {
       best = {
         text,

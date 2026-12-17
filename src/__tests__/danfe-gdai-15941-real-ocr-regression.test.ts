@@ -9,7 +9,7 @@
  * Nenhum banco, estoque, lote ou movimento é criado: são funções puras.
  */
 import { describe, expect, it } from "vitest";
-import { mergeDanfeSources, parseDanfeText, reconcileDanfeItems } from "@/lib/danfe-ocr";
+import { danfeFieldSummary, isDanfeOrientationBetter, mergeDanfeSources, parseDanfeText, reconcileDanfeItems, scoreDanfeParseQuality } from "@/lib/danfe-ocr";
 
 const SERIALS_5483: string[] = [];
 for (let i = 0; i < 15; i++) {
@@ -40,7 +40,7 @@ const PAGE_OCR_GDAI_15941 = [
   "VALOR TOTAL DOS PRODUTOS: 39.525,00",
   "VALOR TOTAL DA NOTA: 39.525,00",
   "INFORMACOES COMPLEMENTARES",
-  "2470/2026 EMPENHO 8501/2026",
+  "PROCESSO ADMINISTRATIVO Nº 439/2026 - NUMERO AF: 2470/2026 - EMPENHO 8501/2026",
   "VALOR APROXIMADO DOS TRIBUTOS: R$ 8.616,45",
 ].join("\n");
 
@@ -76,7 +76,7 @@ const REGION_OCR_GDAI_15941 = [
   // totais
   "VALOR TOTAL DOS PRODUTOS: 39.525,00\nVALOR TOTAL DA NOTA: 39.525,00",
   // dadosAdicionais
-  "2470/2026 EMPENHO 8501/2026\nVALOR APROXIMADO DOS TRIBUTOS: R$ 8.616,45",
+  "PROCESSO ADMINISTRATIVO Nº 439/2026 - NUMERO AF: 2470/2026 - EMPENHO 8501/2026\nVALOR APROXIMADO DOS TRIBUTOS: R$ 8.616,45",
 ];
 
 function parseComFontes(page: string, regions: string[] = REGION_OCR_GDAI_15941) {
@@ -85,6 +85,52 @@ function parseComFontes(page: string, regions: string[] = REGION_OCR_GDAI_15941)
     lineSources: sourced.lines.map((line) => line.source),
   });
 }
+
+describe("seleção de orientação DANFE", () => {
+  it("prioriza mais campos fiscais validados quando a pontuação ponderada diverge", () => {
+    // Reproduz o conflito visto em Production: uma orientação reconheceu
+    // 7 campos (pontuação 62) e outra 6 campos (pontuação 67) porque esta
+    // última capturou um item coerente. A página mais completa deve vencer.
+    const orientation180 = {
+      ok: true,
+      items: [],
+      nfeNumber: "15941",
+      series: "001",
+      accessKey: "35261132084616000184550010000159411485208061",
+      emitterCnpj: "32.084.616/0001-84",
+      emitterName: "GDAI INDUSTRIA E COMERCIO ELETRONICOS EIRELI",
+      receiverCnpj: "44.723.674/0001-90",
+      receiverName: "MUNICIPIO DE CAPIVARI",
+      afNumber: "2470/2026",
+      empenhoNumber: "8501/2026",
+    };
+    const orientation270 = {
+      ok: true,
+      items: [{
+        code: "5483",
+        description: "CPU AMD R5 16GB 500GB",
+        quantity: 15,
+        unit: "UN",
+        unitValue: 2634.98,
+        totalValue: 39524.7,
+      }],
+      nfeNumber: "15941",
+      series: "001",
+      accessKey: "35261132084616000184550010000159411485208061",
+      emitterCnpj: "32.084.616/0001-84",
+      emitterName: "GDAI INDUSTRIA E COMERCIO ELETRONICOS EIRELI",
+      afNumber: "2470/2026",
+      empenhoNumber: "8501/2026",
+    };
+
+    expect(danfeFieldSummary(orientation180).found).toBe(7);
+    expect(danfeFieldSummary(orientation270).found).toBe(6);
+    expect(scoreDanfeParseQuality(orientation180)).toBe(62);
+    expect(scoreDanfeParseQuality(orientation270)).toBe(67);
+    expect(isDanfeOrientationBetter(orientation180, orientation270)).toBe(true);
+    expect(isDanfeOrientationBetter(orientation270, orientation180)).toBe(false);
+  });
+});
 
 describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
   it("1. identifica emitente, destinatário e transportadora com CNPJs separados", () => {
@@ -179,7 +225,9 @@ describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
     expect(parsed.items).toHaveLength(0);
     expect(parsed.items.some((item) => /2470/.test(item.code))).toBe(false);
     const completo = parseComFontes(PAGE_OCR_GDAI_15941);
-    expect(completo.items.some((item) => /2470|8501/.test(item.code))).toBe(false);
+    expect(completo.items.some((item) => /2470|8501|439/.test(item.code))).toBe(false);
+    expect(completo.afNumber).toBe("2470/2026");
+    expect(completo.processNumber).toBe("439/2026");
     expect(completo.empenhoNumber).toBe("8501/2026");
   });
 
