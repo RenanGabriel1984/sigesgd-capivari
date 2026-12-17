@@ -706,7 +706,7 @@ async function ocrDanfeProductColumns(
       // tax-base columns into the row.
       if (
         !seenColumns.has("quantity") &&
-        rowColumnLines.some((line) => line.column === "code" && /^\\d{3,6}$/.test(line.text)) &&
+        rowColumnLines.some((line) => line.column === "code" && /^\d{3,6}$/.test(line.text)) &&
         rowColumnLines.some((line) => line.column === "description" && /[A-Za-zÀ-ÿ]{3}/.test(line.text))
       ) {
         const quantityLeft = Math.floor(rowCrop.width * 0.555);
@@ -744,7 +744,7 @@ async function ocrDanfeProductColumns(
             const quantityText = (quantityResult.data?.text ?? "")
               .replace(/[^0-9,.]/g, "")
               .trim();
-            if (/^\\d{1,6}(?:[.,]\\d+)?$/.test(quantityText)) {
+            if (/^\d{1,6}(?:[.,]\d+)?$/.test(quantityText)) {
               rowColumnLines.push({
                 column: "quantity",
                 text: quantityText,
