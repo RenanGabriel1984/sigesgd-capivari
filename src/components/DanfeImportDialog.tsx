@@ -45,7 +45,7 @@ import {
   isDanfeParseBetter,
 } from "@/lib/danfe-ocr";
 import { decodeDanfeAccessKeyBarcode } from "@/lib/danfe-barcode";
-import { alignDanfeProductColumnLines, type DanfeProductColumnKey, type DanfeProductColumnLine } from "@/lib/danfe-columns";
+import { alignDanfeProductColumnLines, detectHorizontalRuleCenters, type DanfeProductColumnKey, type DanfeProductColumnLine } from "@/lib/danfe-columns";
 import {
   DANFE_REGIONS,
   danfeFieldNotes,
@@ -490,7 +490,6 @@ async function ocrDanfeProductColumns(
   });
   const result = await worker.recognize(prepared);
   const words = result.data?.words ?? [];
-  if (words.length === 0) return result.data?.text?.trim() ?? "";
 
   const columnLines: DanfeProductColumnLine[] = [];
   for (const word of words) {
@@ -512,8 +511,76 @@ async function ocrDanfeProductColumns(
     });
   }
 
-  if (columnLines.length === 0) return result.data?.text?.trim() ?? "";
-  return alignDanfeProductColumnLines(columnLines, Math.max(7, 9 / scale)).join("\n");
+  const columnText = columnLines.length
+    ? alignDanfeProductColumnLines(columnLines, Math.max(7, 9 / scale)).join("\n")
+    : result.data?.text?.trim() ?? "";
+
+  // A long serial-number block beside short product rows can make Tesseract's
+  // PSM 6 skip a compact row (observed with product 476 in the real GDAI PDF).
+  // Detect the table's horizontal rules and OCR only short row bands separately.
+  // The fallback is appended only when it contributes a product code missing
+  // from the column pass, so it cannot duplicate items already extracted.
+  const existingCodes = new Set(
+    parseDanfeText(columnText).items.map((item) => item.code),
+  );
+  const supplementalRows: string[] = [];
+  try {
+    const rules = detectHorizontalRuleCenters(
+      cropContext.getImageData(0, 0, width, height).data,
+      width,
+      height,
+      { darkThreshold: 150, minimumCoverage: 0.5, xInset: 0.01, mergeGap: 2 },
+    );
+
+    for (let index = 0; index < rules.length - 1; index++) {
+      const bandHeight = rules[index + 1] - rules[index];
+      // The large CPU/serial row stays in the column pass. Compact header and
+      // item bands are cheap to retry; headings are discarded by the parser.
+      if (bandHeight < 22 || bandHeight > height * 0.22) continue;
+
+      const top = rules[index] + 2;
+      const bottom = rules[index + 1] - 2;
+      const rowHeight = bottom - top;
+      if (rowHeight < 14) continue;
+
+      const rowCrop = document.createElement("canvas");
+      rowCrop.width = width;
+      rowCrop.height = rowHeight;
+      const rowContext = rowCrop.getContext("2d");
+      if (!rowContext) continue;
+      rowContext.drawImage(crop, 0, top, width, rowHeight, 0, 0, width, rowHeight);
+
+      const rowPreprocessed = preprocessForOcr(rowCrop);
+      const desiredScale = Math.min(3, Math.max(1, 96 / rowHeight));
+      const rowPrepared = upscaleCanvas(
+        rowPreprocessed,
+        Math.ceil(rowPreprocessed.width * desiredScale),
+      );
+      await worker.setParameters?.({
+        tessedit_pageseg_mode: "6",
+        preserve_interword_spaces: "1",
+      });
+      const rowResult = await worker.recognize(rowPrepared);
+      const rowText = rowResult.data?.text?.trim();
+      if (!rowText) continue;
+
+      const rowParsed = parseDanfeText(
+        `DADOS DOS PRODUTOS / SERVICOS\\n${rowText}`,
+      );
+      const newCodes = rowParsed.items
+        .map((item) => item.code)
+        .filter((code) => code && !existingCodes.has(code));
+      if (!newCodes.length) continue;
+
+      supplementalRows.push(rowText);
+      for (const code of newCodes) existingCodes.add(code);
+    }
+  } catch {
+    // A canvas without readable pixel data must not abort the original OCR.
+    // The primary column extraction remains available as a safe fallback.
+  }
+
+  return [columnText, ...supplementalRows].filter(Boolean).join("\n");
 }
 
 async function ocrDanfeRegions(
