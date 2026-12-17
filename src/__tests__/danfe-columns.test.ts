@@ -127,10 +127,27 @@ describe("DANFE fiscal column assignment", () => {
     { column: "ncm" as const, start: 0.372, end: 0.433 },
   ];
 
-  it("keeps the primary boundary strict and admits a code shifted into the left gutter only in fallback mode", () => {
-    expect(findDanfeProductColumn(0.037, ranges)).toBeUndefined();
-    expect(findDanfeProductColumn(0.037, ranges, true)).toBe("code");
-    expect(findDanfeProductColumn(0.18, ranges, true)).toBe("description");
-    expect(findDanfeProductColumn(0.40, ranges, true)).toBe("ncm");
+  it("maps observed compact-row coordinates to code, description and financial columns", () => {
+    const fallbackRanges = [
+      { column: "code" as const, start: 0.015, end: 0.115 },
+      { column: "description" as const, start: 0.115, end: 0.372 },
+      { column: "ncm" as const, start: 0.372, end: 0.433 },
+      { column: "cst" as const, start: 0.433, end: 0.473 },
+      { column: "cfop" as const, start: 0.473, end: 0.520 },
+      { column: "unit" as const, start: 0.520, end: 0.565 },
+      { column: "quantity" as const, start: 0.565, end: 0.640 },
+      { column: "unitValue" as const, start: 0.640, end: 0.755 },
+      { column: "totalValue" as const, start: 0.755, end: 0.835 },
+    ];
+
+    expect(findDanfeProductColumn(0.037, fallbackRanges)).toBe("code");
+    expect(findDanfeProductColumn(0.132, fallbackRanges)).toBe("description");
+    expect(findDanfeProductColumn(0.389, fallbackRanges)).toBe("ncm");
+    expect(findDanfeProductColumn(0.441, fallbackRanges)).toBe("cst");
+    expect(findDanfeProductColumn(0.483, fallbackRanges)).toBe("cfop");
+    expect(findDanfeProductColumn(0.529, fallbackRanges)).toBe("unit");
+    expect(findDanfeProductColumn(0.629, fallbackRanges)).toBe("quantity");
+    expect(findDanfeProductColumn(0.698, fallbackRanges)).toBe("unitValue");
+    expect(findDanfeProductColumn(0.773, fallbackRanges)).toBe("totalValue");
   });
 });
