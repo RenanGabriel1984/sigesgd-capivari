@@ -632,6 +632,13 @@ async function ocrDanfeProductColumns(
           let text = word.text?.trim();
           const bbox = word.bbox;
           if (!text || !bbox) continue;
+          // Remove only OCR punctuation stuck to word edges (e.g. '"MOUSE',
+          // '(84716053', '0,01!'); internal punctuation in product codes and
+          // descriptions remains untouched.
+          text = text
+            .replace(/^[\][\[(){}|"'\x60´^~*#%&@!?:;<=.,\\/-]+/, "")
+            .replace(/[\][\[(){}|"'\x60´^~*#%&@!?:;<=.,\\/-]+$/, "");
+          if (!text) continue;
 
           const centerX = ((bbox.x0 + bbox.x1) / 2) / rowPrepared.width;
           const column = findDanfeProductColumn(
