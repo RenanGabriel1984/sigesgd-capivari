@@ -3700,7 +3700,10 @@ export function parseDanfeText(
 
     // Evidência forte de transportadora prevalece mesmo quando o CNPJ do
     // destinatário já foi lido. Não depende do estado anterior do campo.
-    if (TRANSPORTER_LINE_STRONG.test(line)) {
+    if (
+      TRANSPORTER_LINE_STRONG.test(line) ||
+      (TRANSPORTER_LINE_HINT.test(line) && findCnpjCandidates(line).length > 0)
+    ) {
       section = "transportador";
     }
     // Sem seção explícita nesta fonte, a linha não é atribuída a nenhuma parte
@@ -3763,6 +3766,51 @@ export function parseDanfeText(
     const address = cleanAddress(labeledAddress ? labeledAddress[1] : streetAddress);
     if (address && !data.address) data.address = address;
   });
+
+  // Recuperação conservadora por identidade explícita da parte. Em DANFEs
+  // escaneadas, o OCR pode perder o título da seção e atribuir o CNPJ da
+  // transportadora ao destinatário. Uma linha com "MUNICIPIO DE CAPIVARI"
+  // mais um CNPJ com DV válido identifica o destinatário; uma linha com
+  // "TRANSPORTES/TRANSPORTADORA" mais CNPJ identifica o transportador.
+  // Só promovemos quando há exatamente um CNPJ distinto por identidade.
+  const municipalRecipientCnpjs = new Map<string, { formatted: string; raw: string; index: number }>();
+  const transporterPartyCnpjs = new Map<string, { formatted: string; raw: string; index: number }>();
+  lines.forEach((line, index) => {
+    const candidates = findCnpjCandidates(line);
+    if (candidates.length !== 1) return;
+    const candidate = candidates[0];
+    const digits = digitsFromOcr(candidate.raw);
+    if (/\bMUNIC[IÍ]PIO\s+DE\s+CAPIVARI\b|\bPREFEITURA\s+MUNICIPAL\s+DE\s+CAPIVARI\b/i.test(line)) {
+      municipalRecipientCnpjs.set(digits, { ...candidate, index });
+    }
+    if (TRANSPORTER_LINE_HINT.test(line)) {
+      transporterPartyCnpjs.set(digits, { ...candidate, index });
+    }
+  });
+  if (municipalRecipientCnpjs.size === 1) {
+    const recipient = [...municipalRecipientCnpjs.values()][0];
+    sections.destinatario.cnpj = recipient.formatted;
+    sections.destinatario.cnpjIndex = recipient.index;
+    const recipientName = candidateNameFromLine(lines[recipient.index].replace(recipient.raw, " "));
+    if (recipientName) {
+      sections.destinatario.name = recipientName;
+      sections.destinatario._pendingNameReason = undefined;
+    } else if (!sections.destinatario.name || /TRANSPORTES|TRANSPORTADORA/i.test(sections.destinatario.name)) {
+      sections.destinatario.name = "MUNICIPIO DE CAPIVARI";
+      sections.destinatario._pendingNameReason = undefined;
+    }
+    if (!sectionIndexes.destinatario.includes(recipient.index)) {
+      sectionIndexes.destinatario.push(recipient.index);
+    }
+  }
+  if (transporterPartyCnpjs.size === 1) {
+    const transporter = [...transporterPartyCnpjs.values()][0];
+    sections.transportador.cnpj = transporter.formatted;
+    sections.transportador.cnpjIndex = transporter.index;
+    if (!sectionIndexes.transportador.includes(transporter.index)) {
+      sectionIndexes.transportador.push(transporter.index);
+    }
+  }
 
   for (const key of Object.keys(sections) as SectionKey[]) {
     const data = sections[key];
