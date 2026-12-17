@@ -302,7 +302,7 @@ describe("R33 — conciliação dos quatro itens com o total da nota", () => {
 
 
 describe("R34 — DANFE Cássia: descrições divergentes entre fontes e subtotal", () => {
-  it("deduplica Coca/Cosan lidos por página e região, sem escolher nome OCR incorreto", () => {
+  it("deduplica Coca/Cosan lidos por página e região, preservando o código comum e sinalizando a divergência", () => {
     const pagina =
       "765 Coca Ar VAGUO So0GR - 09012100 020 5.102 POT 50,000000 32,260000 1.613,00 627,28 112,91 0,00 18,0000 0,00";
     const regiao =
@@ -312,9 +312,11 @@ describe("R34 — DANFE Cássia: descrições divergentes entre fontes e subtota
 
     expect(parsed.items).toHaveLength(1);
     const [item] = parsed.items;
-    expect(item.code).toBe("");
+    // O código confirmado pelas duas leituras é preservado; a divergência de
+    // descrição gera aviso e conferência manual, sem apagar o item/código.
+    expect(item.code).toBe("765");
     expect(item.ocrCodeVariants).toEqual(["765"]);
-    expect(item.description).toBe("");
+    expect(item.description).not.toBe("");
     expect(item.ocrDescriptionVariants).toEqual([
       "Coca Ar VAGUO So0GR",
       "Cosan Ar VAGUO So0GR",
