@@ -102,3 +102,78 @@ export function alignDanfeProductColumnLines(
     })
     .filter(Boolean);
 }
+
+/**
+ * Detects long horizontal table rules in an RGBA canvas buffer.
+ *
+ * The OCR page mode can omit short DANFE item rows when a product table mixes
+ * a tall serial-number row with compact rows. These rule centers allow the
+ * caller to OCR compact row bands independently. Text-only rows are ignored
+ * because they do not cover enough of the image width.
+ */
+export function detectHorizontalRuleCenters(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: {
+    darkThreshold?: number;
+    minimumCoverage?: number;
+    xInset?: number;
+    mergeGap?: number;
+  } = {},
+): number[] {
+  if (
+    width < 2 ||
+    height < 2 ||
+    pixels.length < width * height * 4
+  ) return [];
+
+  const darkThreshold = options.darkThreshold ?? 150;
+  const minimumCoverage = options.minimumCoverage ?? 0.5;
+  const xInset = Math.max(0, Math.min(0.2, options.xInset ?? 0.01));
+  const mergeGap = Math.max(0, Math.floor(options.mergeGap ?? 2));
+  const xStart = Math.floor(width * xInset);
+  const xEnd = Math.max(xStart + 1, Math.ceil(width * (1 - xInset)));
+  const span = xEnd - xStart;
+  const qualifyingRows: number[] = [];
+
+  for (let y = 0; y < height; y++) {
+    let dark = 0;
+    const rowOffset = y * width * 4;
+    for (let x = xStart; x < xEnd; x++) {
+      const offset = rowOffset + x * 4;
+      const luminance =
+        0.299 * pixels[offset] +
+        0.587 * pixels[offset + 1] +
+        0.114 * pixels[offset + 2];
+      if (pixels[offset + 3] > 0 && luminance <= darkThreshold) dark++;
+    }
+    if (dark / span >= minimumCoverage) qualifyingRows.push(y);
+  }
+
+  const centers: number[] = [];
+  let groupStart = -1;
+  let previous = -1;
+
+  const flush = () => {
+    if (groupStart < 0) return;
+    centers.push(Math.round((groupStart + previous) / 2));
+    groupStart = -1;
+    previous = -1;
+  };
+
+  for (const y of qualifyingRows) {
+    if (groupStart < 0) {
+      groupStart = previous = y;
+    } else if (y - previous <= mergeGap + 1) {
+      previous = y;
+    } else {
+      flush();
+      groupStart = previous = y;
+    }
+  }
+  flush();
+
+  return centers;
+}
+
