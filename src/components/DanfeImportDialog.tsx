@@ -234,8 +234,12 @@ function preprocessForOcr(source: HTMLCanvasElement): HTMLCanvasElement {
   return canvas;
 }
 
-function upscaleCanvas(canvas: HTMLCanvasElement, targetWidth: number): HTMLCanvasElement {
-  const scale = Math.min(3, targetWidth / Math.max(1, canvas.width));
+function upscaleCanvas(
+  canvas: HTMLCanvasElement,
+  targetWidth: number,
+  maximumScale = 3,
+): HTMLCanvasElement {
+  const scale = Math.min(maximumScale, targetWidth / Math.max(1, canvas.width));
   if (scale <= 1) return canvas;
   const upscaled = document.createElement("canvas");
   upscaled.width = Math.floor(canvas.width * scale);
@@ -462,15 +466,16 @@ const DANFE_PRODUCT_FALLBACK_COLUMN_RANGES: ReadonlyArray<{
   start: number;
   end: number;
 }> = [
-  { column: "code", start: 0.015, end: 0.115 },
-  { column: "description", start: 0.115, end: 0.372 },
-  { column: "ncm", start: 0.372, end: 0.433 },
-  { column: "cst", start: 0.433, end: 0.473 },
-  { column: "cfop", start: 0.473, end: 0.520 },
-  { column: "unit", start: 0.520, end: 0.565 },
-  { column: "quantity", start: 0.565, end: 0.640 },
-  { column: "unitValue", start: 0.640, end: 0.755 },
-  { column: "totalValue", start: 0.755, end: 0.835 },
+  // Calibrated to the actual product-table crop of the scanned GDAI PDF.
+  { column: "code", start: 0.015, end: 0.084 },
+  { column: "description", start: 0.084, end: 0.300 },
+  { column: "ncm", start: 0.300, end: 0.402 },
+  { column: "cst", start: 0.402, end: 0.447 },
+  { column: "cfop", start: 0.447, end: 0.497 },
+  { column: "unit", start: 0.497, end: 0.568 },
+  { column: "quantity", start: 0.568, end: 0.645 },
+  { column: "unitValue", start: 0.645, end: 0.718 },
+  { column: "totalValue", start: 0.718, end: 0.790 },
 ];
 
 /**
@@ -694,6 +699,63 @@ async function ocrDanfeProductColumns(
 
       collectColumnWords(sparseResult, false);
       collectColumnWords(denseResult, true);
+
+      // The GDAI scan consistently renders the compact mouse quantity "15"
+      // as "Is" in full-row PSM 6/11. A narrow numeric-only OCR pass on the
+      // printed quantity cell reads it correctly without mixing prices or
+      // tax-base columns into the row.
+      if (
+        !seenColumns.has("quantity") &&
+        rowColumnLines.some((line) => line.column === "code" && /^\\d{3,6}$/.test(line.text)) &&
+        rowColumnLines.some((line) => line.column === "description" && /[A-Za-zÀ-ÿ]{3}/.test(line.text))
+      ) {
+        const quantityLeft = Math.floor(rowCrop.width * 0.555);
+        const quantityRight = Math.ceil(rowCrop.width * 0.617);
+        const quantityWidth = quantityRight - quantityLeft;
+        if (quantityWidth > 0) {
+          const quantityCrop = document.createElement("canvas");
+          quantityCrop.width = quantityWidth;
+          quantityCrop.height = rowCrop.height;
+          const quantityContext = quantityCrop.getContext("2d");
+          if (quantityContext) {
+            quantityContext.drawImage(
+              rowCrop,
+              quantityLeft,
+              0,
+              quantityWidth,
+              rowCrop.height,
+              0,
+              0,
+              quantityWidth,
+              rowCrop.height,
+            );
+            const quantityPreprocessed = preprocessForOcr(quantityCrop);
+            const quantityPrepared = upscaleCanvas(
+              quantityPreprocessed,
+              quantityPreprocessed.width * 4,
+              4,
+            );
+            await worker.setParameters?.({
+              tessedit_pageseg_mode: "7",
+              preserve_interword_spaces: "1",
+              tessedit_char_whitelist: "0123456789,.",
+            });
+            const quantityResult = await worker.recognize(quantityPrepared);
+            const quantityText = (quantityResult.data?.text ?? "")
+              .replace(/[^0-9,.]/g, "")
+              .trim();
+            if (/^\\d{1,6}(?:[.,]\\d+)?$/.test(quantityText)) {
+              rowColumnLines.push({
+                column: "quantity",
+                text: quantityText,
+                y: compactSingleLineBand ? 10 : rowHeight / 2,
+                height: compactSingleLineBand ? 10 : rowHeight,
+              });
+              seenColumns.add("quantity");
+            }
+          }
+        }
+      }
 
       const alignedRowText = rowColumnLines.length
         ? alignDanfeProductColumnLines(rowColumnLines, Math.max(7, 9 / rowScale)).join("\n")
