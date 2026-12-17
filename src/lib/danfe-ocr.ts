@@ -2004,12 +2004,12 @@ const CORPORATE_HINT =
  * alfanumérico como "Le323,50" (que continua rejeitado).
  */
 const EDGE_RESIDUE_RE =
-  /^[\])}>|"'`´^~*#%&@!?:;<=.,\\/-“”‘’]+|[\])}>|"'`´^~*#%&@!?:;<=.,\\/-“”‘’]+$/g;
+  /^[\])}>|"'`´^~*#%&@!?:;<=.,\\/-]+|[\])}>|"'`´^~*#%&@!?:;<=.,\\/-]+$/g;
 
 function stripEdgeResidue(token: string): string {
   // Colchetes/parênteses/chaves abertos nas bordas (ex.: "[UN" do OCR) são
   // pontuação residual: removê-los reconhece a unidade sem alterar valores.
-  return token.replace(/^[[({]+/, "").replace(EDGE_RESIDUE_RE, "");
+  return token.replace(/^[[({]+/, "").replace(EDGE_RESIDUE_RE, "").replace(/^[“”‘’]+|[“”‘’]+$/g, "");
 }
 
 /**
