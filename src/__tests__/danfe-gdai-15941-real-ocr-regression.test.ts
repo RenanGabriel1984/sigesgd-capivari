@@ -542,9 +542,11 @@ describe("mesma região de produtos — leituras principal × suplementar", () =
       { text: linha, origin: "principal" },
       { text: linha, origin: "principal" },
       { text: linha, origin: "suplementar:0" },
-      { text: linha, origin: "suplementar:0" },
+      { text: linha, origin: "suplementar:1" },
     ]);
 
+    // Mesmo texto em passagens suplementares distintas permanece preservado
+    // até o pareamento 1:1 com as duas linhas legítimas da leitura principal.
     const items476 = parsed.items.filter((item) => item.code === "476");
     expect(items476).toHaveLength(2);
     for (const item of items476) {
