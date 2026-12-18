@@ -440,3 +440,140 @@ describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
     expect(parsed.receiverCnpj).not.toBe(parsed.transporterCnpj);
   });
 });
+
+describe("parsePendingItemTokens — total lido/divergente/ausente", () => {
+  it("A. total efetivamente lido e coerente é preservado", () => {
+    const parsed = parseDanfeText(
+      ["DADOS DOS PRODUTOS / SERVICOS", "476 MOUSE USB 1200DPI 84716053 15 0,01 0,15"].join("\n"),
+    );
+    const item = parsed.items.find((candidate) => candidate.code === "476");
+    expect(item).toBeDefined();
+    expect(item?.totalValue).toBeCloseTo(0.15, 2);
+    expect(item?.quantity).toBe(15);
+    expect(item?.unitValue).toBeCloseTo(0.01, 2);
+  });
+
+  it("B. total lido divergente não é substituído por valor calculado", () => {
+    const parsed = parseDanfeText(
+      ["DADOS DOS PRODUTOS / SERVICOS", "476 MOUSE USB 1200DPI 84716053 15 0,01 0,99"].join("\n"),
+    );
+    const item = parsed.items.find((candidate) => candidate.code === "476");
+    expect(item).toBeDefined();
+    // Total lido (0,99) preservado, não sobrescrito pelo calculado (0,15).
+    expect(item?.totalValue).toBeCloseTo(0.99, 2);
+    expect(item?.totalValue).not.toBeCloseTo(0.15, 2);
+    expect(item?.reviewNotes?.join(" ")).toMatch(/não confere/i);
+  });
+
+  it("C. total ausente é reconstruído a partir de leitura alternativa e marcado para revisão", () => {
+    const page = "DADOS DOS PRODUTOS / SERVICOS\n5649 TECLADO USB 84716052";
+    const region = "DADOS DOS PRODUTOS / SERVICOS\n5649 TECLADO USB 84716052 5102 UN 15 0,01 0,15";
+    const sourced = mergeDanfeSources(page, [region]);
+    const parsed = parseDanfeText(sourced.merged, {
+      lineSources: sourced.lines.map((line) => line.source),
+    });
+    const item = parsed.items.find((candidate) => candidate.code === "5649");
+    expect(item).toBeDefined();
+    expect(item?.totalValue).toBeCloseTo(0.15, 2);
+    expect(item?.quantity).toBe(15);
+    expect(item?.unit).toBe("UN");
+    expect(item?.unitValue).toBeCloseTo(0.01, 2);
+    expect(item?.needsReview).toBe(true);
+    expect(item?.reviewNotes?.join(" ")).toMatch(/reconstru/i);
+  });
+});
+
+/**
+ * LEITURAS REAIS do produto 5649 no diagnóstico `danfe-mxrwuxnb-nbry51`,
+ * ambas dentro da MESMA região `produtos` (`regionOcr[4]`): a primeira veio da
+ * leitura principal por colunas e a segunda da leitura suplementar por faixa.
+ */
+const LEITURA_5649_PRINCIPAL =
+  "5649 TECLADO USB * g4716052 jooo |[sio2 Jun 15 0.01 015 09,15 0,03 0,00f 18,00";
+const LEITURA_5649_SUPLEMENTAR =
+  "5649 | TECLADO USB * | 84716052 | 000 | s102 | UN | ' oo | \" “ 6374 ça] sã A";
+
+function parseComRegiaoProdutos(lines: Array<{ text: string; origin: string }>) {
+  // Índice 4 = `produtos` em DANFE_REGIONS; as demais regiões ficam vazias.
+  const regionReading = {
+    text: ["DADOS DOS PRODUTOS / SERVICOS", ...lines.map((line) => line.text)].join("\n"),
+    lineOrigins: ["principal", ...lines.map((line) => line.origin)],
+  };
+  const sourced = mergeDanfeSources("", ["", "", "", "", regionReading]);
+  const parsed = parseDanfeText(sourced.merged, {
+    lineSources: sourced.lines.map((line) => line.source),
+  });
+  return { sourced, parsed };
+}
+
+describe("mesma região de produtos — leituras principal × suplementar", () => {
+  it("14. combina as duas leituras reais do 5649 na MESMA origem regiao:4", () => {
+    const { sourced, parsed } = parseComRegiaoProdutos([
+      { text: LEITURA_5649_PRINCIPAL, origin: "principal" },
+      { text: LEITURA_5649_SUPLEMENTAR, origin: "suplementar:0" },
+    ]);
+
+    // As duas linhas pertencem à mesma região `regiao:4`, em passagens distintas.
+    const lines5649 = sourced.lines.filter((line) => /^5649\b/.test(line.text));
+    expect(lines5649).toHaveLength(2);
+    expect(lines5649.map((line) => line.source)).toEqual([
+      "regiao:4#principal",
+      "regiao:4#suplementar:0",
+    ]);
+
+    const items5649 = parsed.items.filter((item) => item.code === "5649");
+    expect(items5649).toHaveLength(1);
+    const item = items5649[0];
+    expect(item.quantity).toBe(15);
+    expect(item.unit).toBe("UN");
+    expect(item.unitValue).toBeCloseTo(0.01, 2);
+    // Evidência OCR do total: token "015" (0,15 sem vírgula) coerente com 15 × 0,01.
+    expect(item.totalValue).toBeCloseTo(0.15, 2);
+    expect(item.needsReview).toBe(true);
+    expect(item.reviewNotes?.join(" ")).toMatch(/reconstru/i);
+    // Preserva as duas leituras originais.
+    expect(item.rawLine).toContain(LEITURA_5649_PRINCIPAL);
+    expect(item.rawLine).toContain(LEITURA_5649_SUPLEMENTAR);
+  });
+
+  it("15. não colapsa duas linhas legítimas repetidas do mesmo produto", () => {
+    const linha = "476 MOUSE USB 1200DPI 84716053 5102 UN 15 0,01 0,15";
+    const { parsed } = parseComRegiaoProdutos([
+      { text: linha, origin: "principal" },
+      { text: linha, origin: "principal" },
+      { text: linha, origin: "suplementar:0" },
+      { text: linha, origin: "suplementar:1" },
+    ]);
+
+    // Mesmo texto em passagens suplementares distintas permanece preservado
+    // até o pareamento 1:1 com as duas linhas legítimas da leitura principal.
+    const items476 = parsed.items.filter((item) => item.code === "476");
+    expect(items476).toHaveLength(2);
+    for (const item of items476) {
+      expect(item.quantity).toBe(15);
+      expect(item.unit).toBe("UN");
+      expect(item.unitValue).toBeCloseTo(0.01, 2);
+      expect(item.totalValue).toBeCloseTo(0.15, 2);
+    }
+  });
+
+  it("16. ambiguidade (contagens diferentes) não funde leituras e preserva a pendência", () => {
+    const parcial = "476 MOUSE USB 1200DPI 84716053";
+    const completa = "476 MOUSE USB 1200DPI 84716053 5102 UN 15 0,01 0,15";
+    const { parsed } = parseComRegiaoProdutos([
+      { text: parcial, origin: "principal" },
+      { text: parcial, origin: "principal" },
+      { text: completa, origin: "suplementar:0" },
+    ]);
+
+    const items476 = parsed.items.filter((item) => item.code === "476");
+    expect(items476).toHaveLength(3);
+    const pendentes = items476.filter((item) => item.ocrPending);
+    expect(pendentes).toHaveLength(2);
+    for (const item of pendentes) {
+      expect(item.needsReview).toBe(true);
+      expect(item.quantity).toBe(0);
+      expect(item.unit).toBe("");
+    }
+  });
+});

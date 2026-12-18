@@ -462,6 +462,17 @@ export interface DanfeSourcedText {
 }
 
 /**
+ * Leitura de uma região OCR. Quando `lineOrigins` é informado, cada linha não
+ * vazia recebe a origem própria da passagem que a produziu (`principal` ou
+ * `suplementar:<n>`), em vez de todas compartilharem `regiao:<índice>`.
+ */
+export interface DanfeRegionReading {
+  text: string;
+  /** Origem de cada linha NÃO VAZIA de `text`, na mesma ordem. */
+  lineOrigins?: readonly string[];
+}
+
+/**
  * Combina página e regiões OCR preservando a fonte de cada linha.
  *
  * Regra de descarte: uma linha só é omitida quando já veio de OUTRA fonte
@@ -472,26 +483,44 @@ export interface DanfeSourcedText {
  */
 export function mergeDanfeSources(
   pageText: string,
-  regionTexts: readonly string[],
+  regionTexts: readonly (string | DanfeRegionReading)[],
 ): DanfeSourcedText {
-  const parts: Array<{ source: string; text: string }> = [];
+  const parts: Array<{ source: string; text: string; lineOrigins?: readonly string[] }> = [];
   if (pageText) parts.push({ source: "pagina", text: pageText });
   regionTexts.forEach((region, index) => {
-    if (region) parts.push({ source: `regiao:${index}`, text: region });
+    if (!region) return;
+    if (typeof region === "string") {
+      parts.push({ source: `regiao:${index}`, text: region });
+      return;
+    }
+    if (region.text) {
+      parts.push({ source: `regiao:${index}`, text: region.text, lineOrigins: region.lineOrigins });
+    }
   });
 
   const seenSources = new Map<string, Set<string>>();
   const lines: DanfeSourcedLine[] = [];
   for (const part of parts) {
+    let nonEmptyIndex = 0;
     for (const raw of part.text.split(/\r?\n/)) {
       const normalized = raw.trim().replace(/\s+/g, " ");
       if (!normalized) continue;
+      const origin = part.lineOrigins?.[nonEmptyIndex];
+      nonEmptyIndex++;
+      const source = origin ? `${part.source}#${origin}` : part.source;
       const key = normalized.toLowerCase();
       const sources = seenSources.get(key) ?? new Set<string>();
-      if (sources.size > 0 && !sources.has(part.source)) continue;
-      sources.add(part.source);
+      const sourceBase = source.split("#", 1)[0];
+      const sameRegionPass =
+        sourceBase.startsWith("regiao:") &&
+        [...sources].some((existing) => existing.startsWith(`${sourceBase}#`));
+      // Leituras principal/suplementares da MESMA região devem permanecer
+      // separadas mesmo quando o texto coincide: podem ser duas linhas físicas
+      // legítimas do mesmo produto, e a reconciliação posterior as pareia 1:1.
+      if (sources.size > 0 && !sources.has(source) && !sameRegionPass) continue;
+      sources.add(source);
       seenSources.set(key, sources);
-      lines.push({ text: normalized, source: part.source });
+      lines.push({ text: normalized, source });
     }
   }
   return { merged: lines.map((line) => line.text).join("\n"), lines };
@@ -1570,7 +1599,7 @@ function parsePendingItemTokens(tokens: string[]): ItemLine | null {
     PRICE_TOKEN_RE.test(stripEdgeResidue(token)),
   ).length;
   const hasUnitColumn = tailTokens.some(
-    (token) => isKnownUnit(token) || (isUnitToken(token) && /^[A-Za-zÀ-ÿ]{1,6}\.?$/.test(token)),
+    (token) => KNOWN_UNITS.has(stripEdgeResidue(token).toUpperCase()),
   );
 
   const descriptionTokensForFiscal: string[] = [];
@@ -1685,15 +1714,100 @@ function parsePendingItemTokens(tokens: string[]): ItemLine | null {
     }
   }
 
+  // Recuperação conservadora de quantidade e valor unitário quando a linha
+  // traz os dois de forma evidente (mesmo sem coluna de unidade). O total é
+  // derivado aritmeticamente e só é usado quando a evidência é coerente;
+  // caso contrário, permanece o total reconhecido (ou zero). Nunca inventa
+  // quando a aritmética não fecha com um total efetivamente lido.
+  let recoveredQuantity = 0;
+  let recoveredUnitValue = 0;
+  const qtyCandidate = tailTokens.find((token) =>
+    QUANTITY_TOKEN_RE.test(stripEdgeResidue(token)),
+  );
+  if (qtyCandidate) {
+    const q = parseQuantity(stripEdgeResidue(qtyCandidate));
+    if (Number.isFinite(q) && q > 0) {
+      const startIndex = tailTokens.indexOf(qtyCandidate) + 1;
+      for (let j = startIndex; j < tailTokens.length; j++) {
+        const stripped = stripEdgeResidue(tailTokens[j]);
+        if (!PRICE_TOKEN_RE.test(stripped)) continue;
+        const price = parsePrice(stripped);
+        if (Number.isFinite(price) && price > 0) {
+          recoveredQuantity = q;
+          recoveredUnitValue = price;
+          break;
+        }
+      }
+    }
+  }
+
+  // Unidade, quando ela aparece de forma evidente na própria linha (ex.: UN).
+  let recoveredUnit = "";
+  for (const token of tailTokens) {
+    const stripped = stripEdgeResidue(token).toUpperCase();
+    if (KNOWN_UNITS.has(stripped)) {
+      recoveredUnit = normalizedUnit(stripped);
+      break;
+    }
+  }
+
+  let totalValue = recognizedTotal;
+  let quantity = 0;
+  let unitValue = 0;
+  let recovered = false;
+  if (recoveredQuantity > 0 && recoveredUnitValue > 0) {
+    const derived = recoveredQuantity * recoveredUnitValue;
+    const coherentWithRecognized =
+      recognizedTotal > 0 && Math.abs(recognizedTotal - derived) <= Math.max(0.011, derived * 0.01);
+    // Total sem a vírgula decimal que o OCR comeu (ex.: "015" para R$ 0,15):
+    // só é aceito quando o token é um inteiro de 3 dígitos com zero à esquerda
+    // e bate exatamente com quantidade × valor unitário arredondado ao centavo.
+    const derivedTotalTokenMatch =
+      derived > 0 &&
+      derived < 1 &&
+      Math.abs(derived - Math.round(derived * 100) / 100) <= 0.001 &&
+      tailTokens.some((token) => {
+        const stripped = stripEdgeResidue(token);
+        return /^0\d{2}$/.test(stripped) && Math.abs(Number(stripped) / 100 - derived) <= 0.011;
+      });
+    if (derivedTotalTokenMatch) {
+      // Evidência explícita do total na linha, coerente com quantidade ×
+      // unitário: usa o valor derivado e marca reconstrução.
+      totalValue = derived;
+      quantity = recoveredQuantity;
+      unitValue = recoveredUnitValue;
+      recovered = true;
+    } else if (coherentWithRecognized) {
+      // Total efetivamente lido e coerente: preserva a leitura da DANFE.
+      totalValue = recognizedTotal;
+      quantity = recoveredQuantity;
+      unitValue = recoveredUnitValue;
+    } else if (recognizedTotal === 0) {
+      // Total ausente: reconstrói pela multiplicação, marcando reconstrução
+      // para conferência manual.
+      totalValue = derived;
+      quantity = recoveredQuantity;
+      unitValue = recoveredUnitValue;
+      recovered = true;
+    } else {
+      // Total lido divergente: NÃO substitui por valor calculado; mantém a
+      // leitura e deixa a divergência explícita (quantidade × unitário ≠ total).
+      totalValue = recognizedTotal;
+      quantity = recoveredQuantity;
+      unitValue = recoveredUnitValue;
+    }
+  }
+
   return {
     index,
     code,
     description,
-    quantity: 0,
-    unit: "",
-    unitValue: 0,
-    totalValue: recognizedTotal,
-    pending: true,
+    quantity,
+    unit: recoveredUnit,
+    unitValue,
+    totalValue,
+    recovered,
+    pending: !(quantity > 0 && recoveredUnit && unitValue > 0 && totalValue > 0),
   };
 }
 
@@ -2117,9 +2231,24 @@ function cutAtNumericNoise(value: string): string {
  * Um corte que não produz um nome defensível devolve `undefined` — nunca um
  * rótulo, bairro, número ou texto ilegível.
  */
+/**
+ * Normalização restrita a razões sociais: recompõe entidades HTML quebradas
+ * pelo OCR ("dtamp;amp;", "\\&amp;átnp;", "&amp;") no caractere "&", sem tocar
+ * em outros campos do documento.
+ */
+function normalizeSocialNameEntities(value: string): string {
+  let result = value.replace(/\\/g, "");
+  result = result.replace(/dtamp;amp;?/gi, "&");
+  result = result.replace(/&amp;[a-z]*;?/gi, "&");
+  result = result.replace(/\&amp;[a-z]*;?/gi, "&");
+  result = result.replace(/\s*&\s*/g, " & ");
+  result = result.replace(/\s+/g, " ").trim();
+  return result;
+}
+
 function candidateNameFromLine(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
-  let value = raw.trim().replace(/\s+/g, " ");
+  let value = normalizeSocialNameEntities(raw.trim().replace(/\s+/g, " "));
   if (!value) return undefined;
 
   // Código numérico inicial de seção (ex.: "999 - MUNICIPIO DE CAPIVARI") não
@@ -2181,7 +2310,7 @@ function isNameCandidate(line: string | undefined): line is string {
  */
 function nameFromText(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
-  const value = raw
+  const value = normalizeSocialNameEntities(raw)
     .replace(/\b(?:CNPJ|CPF)\b\s*:?/gi, " ")
     .replace(/[|/\\]+/g, " ")
     .replace(/\s+/g, " ")
@@ -3331,7 +3460,8 @@ function extractItems(
   }
 
   const merged = mergeTruncatedItems(items, sourcesKnown);
-  const deduped = dedupeOcrTwins(merged);
+  const sameRegionMerged = mergeSameRegionProductReadings(merged);
+  const deduped = dedupeOcrTwins(sameRegionMerged);
   const cleanItems = deduped.map(({ source: _source, ...item }) => item);
   return attachItemSerialNumbers(cleanItems, lines, knownDocumentDigits);
 }
@@ -3385,12 +3515,12 @@ function mergeTruncatedItems<T extends DanfeItem & { source?: string }>(
   for (const item of items) {
     const twinCandidate = out.find(
       (candidate) =>
-        (!sourcesKnown || candidate.source !== item.source) &&
+        (!sourcesKnown || sourcesAreDistinctReadings(candidate.source, item.source)) &&
         candidate.code !== item.code &&
         (candidate.code.endsWith(item.code) || item.code.endsWith(candidate.code)) &&
         (candidate.quantity === item.quantity || candidate.quantity === 0 || item.quantity === 0) &&
         (Math.abs(candidate.unitValue - item.unitValue) < 0.011 || candidate.unitValue === 0 || item.unitValue === 0) &&
-        Math.abs(candidate.totalValue - item.totalValue) < 0.011 &&
+        (Math.abs(candidate.totalValue - item.totalValue) < 0.011 || candidate.totalValue === 0 || item.totalValue === 0) &&
         normalizeDescriptionForMerge(candidate.description) ===
           normalizeDescriptionForMerge(item.description),
     );
@@ -3509,7 +3639,16 @@ export function itemsLookLikeOcrTwin(a: DanfeItem, b: DanfeItem): boolean {
   // nem o código comum.
   if (!exactDescription && !closeOcrDescription && !sameCode) return false;
 
-  if (!(a.totalValue > 0) || !sameMoney(a.totalValue, b.totalValue)) return false;
+  // Ausência de leitura (valor 0) em uma das fontes não é conflito: o campo
+  // pode ser recuperado da outra leitura. Só rejeita quando AMBAS leram o
+  // total e os valores divergem.
+  const totalA = a.totalValue > 0;
+  const totalB = b.totalValue > 0;
+  if (totalA && totalB && !sameMoney(a.totalValue, b.totalValue)) return false;
+  if (!totalA && !totalB) {
+    // Sem total em nenhuma fonte ainda pode ser o mesmo item, desde que
+    // código/descrição/quantidade batam — mantém a combinação conservadora.
+  }
   // Campo NÃO LIDO por uma das fontes não é conflito — é ausência de leitura.
   // O que não pode acontecer é fundir leituras DIVERGENTES.
   const quantityRead = a.quantity > 0 && b.quantity > 0;
@@ -3522,6 +3661,196 @@ export function itemsLookLikeOcrTwin(a: DanfeItem, b: DanfeItem): boolean {
   return true;
 }
 
+/** Origem-base da linha: remove o sufixo de passagem (`#principal`, `#suplementar:n`). */
+function baseOcrSource(source: string | undefined): string | undefined {
+  if (!source) return undefined;
+  const hash = source.indexOf("#");
+  return hash >= 0 ? source.slice(0, hash) : source;
+}
+
+/**
+ * Lê a origem de uma linha da tabela de produtos produzida pelas passagens de
+ * `ocrDanfeProductColumns`: `regiao:<n>#principal` ou `regiao:<n>#suplementar:<k>`.
+ */
+function parseProductRegionSource(
+  source: string | undefined,
+): { base: string; kind: "principal" | "suplementar"; pass: string } | null {
+  if (!source) return null;
+  const match = /^(regiao:\d+)#(principal|suplementar(?::\d+)?)$/.exec(source);
+  if (!match) return null;
+  return {
+    base: match[1],
+    kind: match[2] === "principal" ? "principal" : "suplementar",
+    pass: match[2],
+  };
+}
+
+/** Fontes de bases DIFERENTES (página × região ou regiões diferentes). */
+function sourcesAreDistinctReadings(a: string | undefined, b: string | undefined): boolean {
+  if (a === b) return false;
+  return baseOcrSource(a) !== baseOcrSource(b);
+}
+
+/** NCM de 8 dígitos presente no texto bruto da linha, quando houver. */
+function rawNcmFromLine(rawLine: string | undefined): string | undefined {
+  if (!rawLine) return undefined;
+  return rawLine.match(/\b\d{8}\b/)?.[0];
+}
+
+/**
+ * As duas leituras são a MESMA linha física da tabela? Exige código igual,
+ * descrição canônica igual (ou muito próxima com apoio fiscal) e nenhum
+ * conflito entre campos efetivamente lidos. Campo ausente (0/vazio) não é
+ * conflito — é ausência de leitura.
+ */
+function sameRegionLinesAreAlternatives(
+  a: DanfeItem & { source?: string },
+  b: DanfeItem & { source?: string },
+): boolean {
+  if (a.code.trim().toUpperCase() !== b.code.trim().toUpperCase()) return false;
+  if (a.index != null && b.index != null && a.index !== b.index) return false;
+  const descA = canonicalDescription(a.description);
+  const descB = canonicalDescription(b.description);
+  if (!descA || !descB) return false;
+  const ncmA = a.ncm ?? rawNcmFromLine(a.rawLine);
+  const ncmB = b.ncm ?? rawNcmFromLine(b.rawLine);
+  const sameNcm = Boolean(ncmA && ncmB && ncmA === ncmB);
+  const conflictingNcm = Boolean(ncmA && ncmB && ncmA !== ncmB);
+  if (conflictingNcm) return false;
+  const sameDescription = descA === descB;
+  const closeDescription =
+    descriptionSimilarity(descA, descB) >= 0.88 &&
+    (sameNcm || (a.index != null && b.index != null));
+  if (!sameDescription && !closeDescription) return false;
+  if (a.quantity > 0 && b.quantity > 0 && !sameMoney(a.quantity, b.quantity, 1e-6)) return false;
+  const unitA = normalizedUnit(a.unit);
+  const unitB = normalizedUnit(b.unit);
+  if (unitA && unitB && unitA !== unitB) return false;
+  if (a.unitValue > 0 && b.unitValue > 0 && !sameMoney(a.unitValue, b.unitValue)) return false;
+  if (a.totalValue > 0 && b.totalValue > 0 && !sameMoney(a.totalValue, b.totalValue)) return false;
+  return true;
+}
+
+/** Completa o item principal com campos válidos da leitura alternativa (nunca sobrescreve com 0/vazio). */
+function fillFieldsFromAlternativeReading(
+  target: DanfeItem & { source?: string },
+  incoming: DanfeItem & { source?: string },
+): boolean {
+  let changed = false;
+  if (!target.unit && incoming.unit) {
+    target.unit = incoming.unit;
+    changed = true;
+  }
+  if (!(target.quantity > 0) && incoming.quantity > 0) {
+    target.quantity = incoming.quantity;
+    changed = true;
+  }
+  if (!(target.unitValue > 0) && incoming.unitValue > 0) {
+    target.unitValue = incoming.unitValue;
+    changed = true;
+  }
+  if (!(target.totalValue > 0) && incoming.totalValue > 0) {
+    target.totalValue = incoming.totalValue;
+    changed = true;
+  }
+  if (!target.ncm && incoming.ncm) {
+    target.ncm = incoming.ncm;
+    changed = true;
+  }
+  if (!target.cst && incoming.cst) {
+    target.cst = incoming.cst;
+    changed = true;
+  }
+  if (target.index === undefined && incoming.index !== undefined) {
+    target.index = incoming.index;
+    changed = true;
+  }
+  if (
+    incoming.description.length > target.description.length &&
+    canonicalDescription(incoming.description) === canonicalDescription(target.description)
+  ) {
+    target.description = incoming.description;
+    changed = true;
+  }
+  return changed;
+}
+
+/**
+ * Combina as passagens principal e suplementar da MESMA região OCR de
+ * produtos. Cada passagem é uma leitura da mesma tabela: o pareamento é 1:1
+ * por identidade (código + descrição canônica, e índice quando presente) e
+ * pela ORDEM das ocorrências. Se as contagens divergirem (ambiguidade) ou
+ * houver conflito de campos, nada é fundido — a pendência é preservada.
+ * Duas linhas legítimas repetidas continuam sendo dois itens.
+ */
+function mergeSameRegionProductReadings<T extends DanfeItem & { source?: string }>(items: T[]): T[] {
+  const groups = new Map<string, { principal: T[]; supplemental: T[] }>();
+  for (const item of items) {
+    const parsed = parseProductRegionSource(item.source);
+    if (!parsed) continue;
+    const group = groups.get(parsed.base) ?? { principal: [], supplemental: [] };
+    if (parsed.kind === "principal") {
+      group.principal.push(item);
+    } else {
+      // Agrega todas as faixas suplementares da região antes do pareamento.
+      // Cada linha ainda mantém seu sufixo de origem no próprio item.
+      group.supplemental.push(item);
+    }
+    groups.set(parsed.base, group);
+  }
+
+  const absorbed = new Set<T>();
+  const identityKey = (item: T): string => {
+    const code = item.code.trim().toUpperCase();
+    return item.index != null ? `${item.index}|${code}` : `${code}|${canonicalDescription(item.description)}`;
+  };
+
+  for (const group of groups.values()) {
+    const principalByIdentity = new Map<string, T[]>();
+    for (const item of group.principal) {
+      const key = identityKey(item);
+      const list = principalByIdentity.get(key) ?? [];
+      list.push(item);
+      principalByIdentity.set(key, list);
+    }
+    const supplementalByIdentity = new Map<string, T[]>();
+    for (const item of group.supplemental) {
+      const key = identityKey(item);
+      const list = supplementalByIdentity.get(key) ?? [];
+      list.push(item);
+      supplementalByIdentity.set(key, list);
+    }
+
+    for (const [key, incomingList] of supplementalByIdentity) {
+      const targetList = principalByIdentity.get(key) ?? [];
+      // Contagem diferente = ambíguo: não funde automaticamente.
+      if (targetList.length === 0 || targetList.length !== incomingList.length) continue;
+      for (let i = 0; i < targetList.length; i++) {
+        const target = targetList[i];
+        const incoming = incomingList[i];
+        if (absorbed.has(target) || absorbed.has(incoming)) continue;
+        if (!sameRegionLinesAreAlternatives(target, incoming)) continue;
+        fillFieldsFromAlternativeReading(target, incoming);
+        const rawLines = [...new Set([
+          target.rawLine,
+          ...(incoming.rawLine ? [incoming.rawLine] : []),
+        ].filter((line): line is string => Boolean(line)))];
+        target.rawLine = rawLines.join("\n[leitura OCR alternativa]\n");
+        if (target.quantity > 0 && target.unit && target.unitValue > 0 && target.totalValue > 0) {
+          target.ocrPending = false;
+        }
+        const notes = itemReviewNotes({ ...target, recovered: true });
+        notes.push("Item reconstruído a partir de leituras OCR alternativas — confira antes de confirmar.");
+        target.needsReview = true;
+        target.reviewNotes = [...new Set(notes)];
+        absorbed.add(incoming);
+      }
+    }
+  }
+
+  return items.filter((item) => !absorbed.has(item));
+}
+
 /**
  * Elimina a duplicidade ENTRE FONTES (página × região × região). Duas linhas
  * iguais da MESMA fonte são itens legítimos do documento e ficam intactas.
@@ -3532,7 +3861,9 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
   const out: T[] = [];
   for (const item of items) {
     const twin = out.find(
-      (candidate) => candidate.source !== item.source && itemsLookLikeOcrTwin(candidate, item),
+      (candidate) =>
+        sourcesAreDistinctReadings(candidate.source, item.source) &&
+        itemsLookLikeOcrTwin(candidate, item),
     );
     if (!twin) {
       out.push({ ...item });
@@ -3545,12 +3876,28 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
       item.code,
       ...(item.ocrCodeVariants ?? []),
     ].map((code) => code.trim()).filter(Boolean))];
-    if (!twin.unit && item.unit) twin.unit = item.unit;
+    // Reconstrução conservadora a partir de leituras alternativas: aproveita
+    // o melhor campo disponível em cada passagem, sem sobrescrever um valor
+    // válido por um corrompido (0/vazio).
+    let reconstructed = false;
+    if (!twin.unit && item.unit) {
+      twin.unit = item.unit;
+      reconstructed = true;
+    }
     if (!(twin.quantity > 0) && item.quantity > 0) {
       twin.quantity = item.quantity;
-      twin.unitValue = item.unitValue;
+      twin.unitValue = item.unitValue > 0 ? item.unitValue : twin.unitValue;
+      reconstructed = true;
     } else if (!(twin.unitValue > 0) && item.unitValue > 0) {
       twin.unitValue = item.unitValue;
+      reconstructed = true;
+    }
+    if (!(twin.totalValue > 0) && item.totalValue > 0) {
+      twin.totalValue = item.totalValue;
+      reconstructed = true;
+    }
+    if (twin.quantity > 0 && twin.unit && twin.unitValue > 0 && twin.totalValue > 0) {
+      twin.ocrPending = false;
     }
     if (!twin.ncm && item.ncm) twin.ncm = item.ncm;
     if (!twin.cst && item.cst) twin.cst = item.cst;
@@ -3586,9 +3933,15 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
       ? rawLines.join("\n[leitura OCR alternativa]\n")
       : twin.rawLine ?? item.rawLine;
     // Depois de completar os campos, os motivos de pendência são recalculados.
-    const reconstructed = [...notes].some((note) => /reconstruídos/i.test(note));
-    const updated = itemReviewNotes({ ...twin, recovered: reconstructed });
-    const finalNotes = [...new Set([...updated, ...(descriptionConflict ? ["Descrição divergente entre leituras OCR — confira e corrija manualmente antes de confirmar."] : [])])];
+    const hadReconstruction = reconstructed || [...notes].some((note) => /reconstru/i.test(note));
+    const updated = itemReviewNotes({ ...twin, recovered: hadReconstruction });
+    if (hadReconstruction) {
+      notes.add("Item reconstruído a partir de leituras OCR alternativas — confira antes de confirmar.");
+    }
+    const reconstructionNote = hadReconstruction
+      ? "Item reconstruído a partir de leituras OCR alternativas — confira antes de confirmar."
+      : undefined;
+    const finalNotes = [...new Set([...updated, ...(reconstructionNote ? [reconstructionNote] : []), ...(descriptionConflict ? ["Descrição divergente entre leituras OCR — confira e corrija manualmente antes de confirmar."] : [])])];
     twin.needsReview = finalNotes.length > 0 ? true : undefined;
     twin.reviewNotes = finalNotes.length > 0 ? finalNotes : undefined;
   }
