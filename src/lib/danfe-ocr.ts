@@ -1570,7 +1570,7 @@ function parsePendingItemTokens(tokens: string[]): ItemLine | null {
     PRICE_TOKEN_RE.test(stripEdgeResidue(token)),
   ).length;
   const hasUnitColumn = tailTokens.some(
-    (token) => isKnownUnit(token) || (isUnitToken(token) && /^[A-Za-zÀ-ÿ]{1,6}\.?$/.test(token)),
+    (token) => KNOWN_UNITS.has(stripEdgeResidue(token).toUpperCase()),
   );
 
   const descriptionTokensForFiscal: string[] = [];
@@ -1685,15 +1685,82 @@ function parsePendingItemTokens(tokens: string[]): ItemLine | null {
     }
   }
 
+  // Recuperação conservadora de quantidade e valor unitário quando a linha
+  // traz os dois de forma evidente (mesmo sem coluna de unidade). O total é
+  // derivado aritmeticamente e só é usado quando a evidência é coerente;
+  // caso contrário, permanece o total reconhecido (ou zero). Nunca inventa
+  // quando a aritmética não fecha com um total efetivamente lido.
+  let recoveredQuantity = 0;
+  let recoveredUnitValue = 0;
+  const qtyCandidate = tailTokens.find((token) =>
+    QUANTITY_TOKEN_RE.test(stripEdgeResidue(token)),
+  );
+  if (qtyCandidate) {
+    const q = parseQuantity(stripEdgeResidue(qtyCandidate));
+    if (Number.isFinite(q) && q > 0) {
+      const startIndex = tailTokens.indexOf(qtyCandidate) + 1;
+      for (let j = startIndex; j < tailTokens.length; j++) {
+        const stripped = stripEdgeResidue(tailTokens[j]);
+        if (!PRICE_TOKEN_RE.test(stripped)) continue;
+        const price = parsePrice(stripped);
+        if (Number.isFinite(price) && price > 0) {
+          recoveredQuantity = q;
+          recoveredUnitValue = price;
+          break;
+        }
+      }
+    }
+  }
+
+  // Unidade, quando ela aparece de forma evidente na própria linha (ex.: UN).
+  let recoveredUnit = "";
+  for (const token of tailTokens) {
+    const stripped = stripEdgeResidue(token).toUpperCase();
+    if (KNOWN_UNITS.has(stripped)) {
+      recoveredUnit = normalizedUnit(stripped);
+      break;
+    }
+  }
+
+  let totalValue = recognizedTotal;
+  let quantity = 0;
+  let unitValue = 0;
+  let recovered = false;
+  if (recoveredQuantity > 0 && recoveredUnitValue > 0) {
+    const derived = recoveredQuantity * recoveredUnitValue;
+    const coherentWithRecognized =
+      recognizedTotal > 0 && Math.abs(recognizedTotal - derived) <= Math.max(0.011, derived * 0.01);
+    if (coherentWithRecognized) {
+      // Total efetivamente lido e coerente: preserva a leitura da DANFE.
+      totalValue = recognizedTotal;
+      quantity = recoveredQuantity;
+      unitValue = recoveredUnitValue;
+    } else if (recognizedTotal === 0) {
+      // Total ausente: reconstrói pela multiplicação, marcando reconstrução
+      // para conferência manual.
+      totalValue = derived;
+      quantity = recoveredQuantity;
+      unitValue = recoveredUnitValue;
+      recovered = true;
+    } else {
+      // Total lido divergente: NÃO substitui por valor calculado; mantém a
+      // leitura e deixa a divergência explícita (quantidade × unitário ≠ total).
+      totalValue = recognizedTotal;
+      quantity = recoveredQuantity;
+      unitValue = recoveredUnitValue;
+    }
+  }
+
   return {
     index,
     code,
     description,
-    quantity: 0,
-    unit: "",
-    unitValue: 0,
-    totalValue: recognizedTotal,
-    pending: true,
+    quantity,
+    unit: recoveredUnit,
+    unitValue,
+    totalValue,
+    recovered,
+    pending: !(quantity > 0 && recoveredUnit && unitValue > 0 && totalValue > 0),
   };
 }
 
@@ -2117,9 +2184,24 @@ function cutAtNumericNoise(value: string): string {
  * Um corte que não produz um nome defensível devolve `undefined` — nunca um
  * rótulo, bairro, número ou texto ilegível.
  */
+/**
+ * Normalização restrita a razões sociais: recompõe entidades HTML quebradas
+ * pelo OCR ("dtamp;amp;", "\\&amp;átnp;", "&amp;") no caractere "&", sem tocar
+ * em outros campos do documento.
+ */
+function normalizeSocialNameEntities(value: string): string {
+  let result = value.replace(/\\/g, "");
+  result = result.replace(/dtamp;amp;?/gi, "&");
+  result = result.replace(/&amp;[a-z]*;?/gi, "&");
+  result = result.replace(/\&amp;[a-z]*;?/gi, "&");
+  result = result.replace(/\s*&\s*/g, " & ");
+  result = result.replace(/\s+/g, " ").trim();
+  return result;
+}
+
 function candidateNameFromLine(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
-  let value = raw.trim().replace(/\s+/g, " ");
+  let value = normalizeSocialNameEntities(raw.trim().replace(/\s+/g, " "));
   if (!value) return undefined;
 
   // Código numérico inicial de seção (ex.: "999 - MUNICIPIO DE CAPIVARI") não
@@ -2181,7 +2263,7 @@ function isNameCandidate(line: string | undefined): line is string {
  */
 function nameFromText(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
-  const value = raw
+  const value = normalizeSocialNameEntities(raw)
     .replace(/\b(?:CNPJ|CPF)\b\s*:?/gi, " ")
     .replace(/[|/\\]+/g, " ")
     .replace(/\s+/g, " ")
@@ -3390,7 +3472,7 @@ function mergeTruncatedItems<T extends DanfeItem & { source?: string }>(
         (candidate.code.endsWith(item.code) || item.code.endsWith(candidate.code)) &&
         (candidate.quantity === item.quantity || candidate.quantity === 0 || item.quantity === 0) &&
         (Math.abs(candidate.unitValue - item.unitValue) < 0.011 || candidate.unitValue === 0 || item.unitValue === 0) &&
-        Math.abs(candidate.totalValue - item.totalValue) < 0.011 &&
+        (Math.abs(candidate.totalValue - item.totalValue) < 0.011 || candidate.totalValue === 0 || item.totalValue === 0) &&
         normalizeDescriptionForMerge(candidate.description) ===
           normalizeDescriptionForMerge(item.description),
     );
@@ -3509,7 +3591,16 @@ export function itemsLookLikeOcrTwin(a: DanfeItem, b: DanfeItem): boolean {
   // nem o código comum.
   if (!exactDescription && !closeOcrDescription && !sameCode) return false;
 
-  if (!(a.totalValue > 0) || !sameMoney(a.totalValue, b.totalValue)) return false;
+  // Ausência de leitura (valor 0) em uma das fontes não é conflito: o campo
+  // pode ser recuperado da outra leitura. Só rejeita quando AMBAS leram o
+  // total e os valores divergem.
+  const totalA = a.totalValue > 0;
+  const totalB = b.totalValue > 0;
+  if (totalA && totalB && !sameMoney(a.totalValue, b.totalValue)) return false;
+  if (!totalA && !totalB) {
+    // Sem total em nenhuma fonte ainda pode ser o mesmo item, desde que
+    // código/descrição/quantidade batam — mantém a combinação conservadora.
+  }
   // Campo NÃO LIDO por uma das fontes não é conflito — é ausência de leitura.
   // O que não pode acontecer é fundir leituras DIVERGENTES.
   const quantityRead = a.quantity > 0 && b.quantity > 0;
@@ -3545,12 +3636,28 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
       item.code,
       ...(item.ocrCodeVariants ?? []),
     ].map((code) => code.trim()).filter(Boolean))];
-    if (!twin.unit && item.unit) twin.unit = item.unit;
+    // Reconstrução conservadora a partir de leituras alternativas: aproveita
+    // o melhor campo disponível em cada passagem, sem sobrescrever um valor
+    // válido por um corrompido (0/vazio).
+    let reconstructed = false;
+    if (!twin.unit && item.unit) {
+      twin.unit = item.unit;
+      reconstructed = true;
+    }
     if (!(twin.quantity > 0) && item.quantity > 0) {
       twin.quantity = item.quantity;
-      twin.unitValue = item.unitValue;
+      twin.unitValue = item.unitValue > 0 ? item.unitValue : twin.unitValue;
+      reconstructed = true;
     } else if (!(twin.unitValue > 0) && item.unitValue > 0) {
       twin.unitValue = item.unitValue;
+      reconstructed = true;
+    }
+    if (!(twin.totalValue > 0) && item.totalValue > 0) {
+      twin.totalValue = item.totalValue;
+      reconstructed = true;
+    }
+    if (twin.quantity > 0 && twin.unit && twin.unitValue > 0 && twin.totalValue > 0) {
+      twin.ocrPending = false;
     }
     if (!twin.ncm && item.ncm) twin.ncm = item.ncm;
     if (!twin.cst && item.cst) twin.cst = item.cst;
@@ -3586,9 +3693,15 @@ function dedupeOcrTwins<T extends DanfeItem & { source?: string }>(items: T[]): 
       ? rawLines.join("\n[leitura OCR alternativa]\n")
       : twin.rawLine ?? item.rawLine;
     // Depois de completar os campos, os motivos de pendência são recalculados.
-    const reconstructed = [...notes].some((note) => /reconstruídos/i.test(note));
-    const updated = itemReviewNotes({ ...twin, recovered: reconstructed });
-    const finalNotes = [...new Set([...updated, ...(descriptionConflict ? ["Descrição divergente entre leituras OCR — confira e corrija manualmente antes de confirmar."] : [])])];
+    const hadReconstruction = reconstructed || [...notes].some((note) => /reconstru/i.test(note));
+    const updated = itemReviewNotes({ ...twin, recovered: hadReconstruction });
+    if (hadReconstruction) {
+      notes.add("Item reconstruído a partir de leituras OCR alternativas — confira antes de confirmar.");
+    }
+    const reconstructionNote = hadReconstruction
+      ? "Item reconstruído a partir de leituras OCR alternativas — confira antes de confirmar."
+      : undefined;
+    const finalNotes = [...new Set([...updated, ...(reconstructionNote ? [reconstructionNote] : []), ...(descriptionConflict ? ["Descrição divergente entre leituras OCR — confira e corrija manualmente antes de confirmar."] : [])])];
     twin.needsReview = finalNotes.length > 0 ? true : undefined;
     twin.reviewNotes = finalNotes.length > 0 ? finalNotes : undefined;
   }
