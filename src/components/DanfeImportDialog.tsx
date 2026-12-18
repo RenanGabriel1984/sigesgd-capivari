@@ -57,6 +57,7 @@ import {
   mergeDanfeSources,
   parseDanfeText,
   validateAccessKey44,
+  type DanfeRegionReading,
 } from "@/lib/danfe-ocr";
 
 export type DanfeImportResult = DanfeParseResult & {
@@ -583,18 +584,18 @@ async function ocrDanfeProductColumns(
   canvas: HTMLCanvasElement,
   worker: DanfeOcrWorker,
   region: (typeof DANFE_REGIONS)[number],
-): Promise<string> {
+): Promise<DanfeRegionReading> {
   const x = Math.max(0, Math.floor(canvas.width * region.x));
   const y = Math.max(0, Math.floor(canvas.height * region.y));
   const width = Math.min(canvas.width - x, Math.floor(canvas.width * region.w));
   const height = Math.min(canvas.height - y, Math.floor(canvas.height * region.h));
-  if (width <= 0 || height <= 0) return "";
+  if (width <= 0 || height <= 0) return { text: "" };
 
   const crop = document.createElement("canvas");
   crop.width = width;
   crop.height = height;
   const cropContext = crop.getContext("2d");
-  if (!cropContext) return "";
+  if (!cropContext) return { text: "" };
 
   cropContext.drawImage(canvas, x, y, width, height, 0, 0, width, height);
   const preprocessed = preprocessForOcr(crop);
@@ -905,24 +906,47 @@ async function ocrDanfeProductColumns(
         .filter((line) => !supersededPrimaryLines.has(normalizeItemLine(line)))
         .join("\n")
     : columnText;
-  return [primaryWithoutSuperseded, ...supplementalRows].filter(Boolean).join("\n");
+  // Cada linha mantém a origem da PASSAGEM que a leu: a leitura principal por
+  // colunas e cada leitura suplementar por faixa da mesma região ficam com
+  // origens distintas (`regiao:<n>#principal` × `#suplementar:<k>`) para que
+  // o parser possa combinar leituras alternativas da mesma linha física sem
+  // fundir duas linhas legítimas repetidas da DANFE.
+  const primaryLines = primaryWithoutSuperseded
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((text) => ({ text, origin: "principal" }));
+  const supplementalLines = supplementalRows.flatMap((rowText, passIndex) =>
+    rowText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((text) => ({ text, origin: `suplementar:${passIndex}` })),
+  );
+  const labeledLines = [...primaryLines, ...supplementalLines];
+  return {
+    text: labeledLines.map((line) => line.text).join("\n"),
+    lineOrigins: labeledLines.map((line) => line.origin),
+  };
 }
 
 async function ocrDanfeRegions(
   canvas: HTMLCanvasElement,
   worker: DanfeOcrWorker,
   onStatus: (status: string) => void,
-): Promise<string[]> {
+): Promise<DanfeRegionReading[]> {
   onStatus("OCR por regiões da DANFE…");
   const ctx = canvas.getContext("2d");
   if (!ctx) return [];
   const texts: string[] = [];
+  const regionReadings: DanfeRegionReading[] = [];
 
   for (const region of DANFE_REGIONS) {
     if (region.key === "produtos") {
       onStatus("Lendo tabela por colunas e alinhando linhas da DANFE…");
-      const columnText = await ocrDanfeProductColumns(canvas, worker, region);
-      texts.push(columnText.trim());
+      const columnReading = await ocrDanfeProductColumns(canvas, worker, region);
+      texts.push(columnReading.text.trim());
+      regionReadings.push({ ...columnReading, text: columnReading.text.trim() });
       continue;
     }
 
@@ -945,11 +969,18 @@ async function ocrDanfeRegions(
     texts.push(text.trim());
   }
 
-  return texts;
+  // Recompõe a ordem por região: a tabela de produtos entra com a leitura
+  // estruturada (origens por passagem); as demais, com o texto simples.
+  let productReadingIndex = 0;
+  return DANFE_REGIONS.slice(0, texts.length).map((region, index) =>
+    region.key === "produtos"
+      ? regionReadings[productReadingIndex++] ?? { text: texts[index] ?? "" }
+      : { text: texts[index] ?? "" },
+  );
 }
 
 /**
- * Extração da camada de texto de um PDF anexado — função EXPORTADA para o
+ Extração da camada de texto de um PDF anexado — função EXPORTADA para o
  * teste de regressão exercitar exatamente o código que roda na tela (o pdf.js
  * desanexa o ArrayBuffer; uma reimplementação no teste não pega esse defeito).
  * Devolve também o estágio REAL da extração para o “Diagnóstico técnico”.
@@ -1102,6 +1133,7 @@ export async function readDanfeFile(
   let rawText = "";
   let pageOcrText = "";
   const regionTexts: string[] = [];
+  const regionReadings: DanfeRegionReading[] = [];
   const erros: string[] = [];
   let layerStage: PdfLayerStage | null = null;
   let hasLayer = false;
@@ -1287,9 +1319,10 @@ export async function readDanfeFile(
           });
           // A tabela/regiões é recortada da mesma imagem já corrigida; não
           // volta para as coordenadas da página com a orientação original.
-          regionTexts.push(
-            ...(await ocrDanfeRegions(orientation.canvas, worker, onStatus)),
-          );
+          for (const reading of await ocrDanfeRegions(orientation.canvas, worker, onStatus)) {
+            regionReadings.push(reading);
+            regionTexts.push(reading.text);
+          }
         }
       } finally {
         await worker.terminate();
@@ -1302,7 +1335,7 @@ export async function readDanfeFile(
     // mesma leitura.
     const sourcedOcr = mergeDanfeSources(
       hasLayer && !layerMissingCore ? rawText : pageOcrText,
-      regionTexts,
+      regionReadings.length ? regionReadings : regionTexts,
     );
     mergedOcr = sourcedOcr.merged;
     parsedOcr = parseDanfeText(mergedOcr, {
