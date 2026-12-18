@@ -440,3 +440,45 @@ describe("GDAI 15.941 — regressão do OCR real do diagnóstico", () => {
     expect(parsed.receiverCnpj).not.toBe(parsed.transporterCnpj);
   });
 });
+
+describe("parsePendingItemTokens — total lido/divergente/ausente", () => {
+  it("A. total efetivamente lido e coerente é preservado", () => {
+    const parsed = parseDanfeText(
+      ["DADOS DOS PRODUTOS / SERVICOS", "476 MOUSE USB 1200DPI 84716053 15 0,01 0,15"].join("\n"),
+    );
+    const item = parsed.items.find((candidate) => candidate.code === "476");
+    expect(item).toBeDefined();
+    expect(item?.totalValue).toBeCloseTo(0.15, 2);
+    expect(item?.quantity).toBe(15);
+    expect(item?.unitValue).toBeCloseTo(0.01, 2);
+  });
+
+  it("B. total lido divergente não é substituído por valor calculado", () => {
+    const parsed = parseDanfeText(
+      ["DADOS DOS PRODUTOS / SERVICOS", "476 MOUSE USB 1200DPI 84716053 15 0,01 0,99"].join("\n"),
+    );
+    const item = parsed.items.find((candidate) => candidate.code === "476");
+    expect(item).toBeDefined();
+    // Total lido (0,99) preservado, não sobrescrito pelo calculado (0,15).
+    expect(item?.totalValue).toBeCloseTo(0.99, 2);
+    expect(item?.totalValue).not.toBeCloseTo(0.15, 2);
+    expect(item?.reviewNotes?.join(" ")).toMatch(/não confere/i);
+  });
+
+  it("C. total ausente é reconstruído a partir de leitura alternativa e marcado para revisão", () => {
+    const page = "DADOS DOS PRODUTOS / SERVICOS\n5649 TECLADO USB 84716052";
+    const region = "DADOS DOS PRODUTOS / SERVICOS\n5649 TECLADO USB 84716052 5102 UN 15 0,01 0,15";
+    const sourced = mergeDanfeSources(page, [region]);
+    const parsed = parseDanfeText(sourced.merged, {
+      lineSources: sourced.lines.map((line) => line.source),
+    });
+    const item = parsed.items.find((candidate) => candidate.code === "5649");
+    expect(item).toBeDefined();
+    expect(item?.totalValue).toBeCloseTo(0.15, 2);
+    expect(item?.quantity).toBe(15);
+    expect(item?.unit).toBe("UN");
+    expect(item?.unitValue).toBeCloseTo(0.01, 2);
+    expect(item?.needsReview).toBe(true);
+    expect(item?.reviewNotes?.join(" ")).toMatch(/reconstru/i);
+  });
+});
