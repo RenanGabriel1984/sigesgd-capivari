@@ -980,7 +980,7 @@ async function ocrDanfeRegions(
 }
 
 /**
- Extração da camada de texto de um PDF anexado — função EXPORTADA para o
+ * Extração da camada de texto de um PDF anexado — função EXPORTADA para o
  * teste de regressão exercitar exatamente o código que roda na tela (o pdf.js
  * desanexa o ArrayBuffer; uma reimplementação no teste não pega esse defeito).
  * Devolve também o estágio REAL da extração para o “Diagnóstico técnico”.
