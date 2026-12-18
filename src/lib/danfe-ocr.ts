@@ -510,7 +510,14 @@ export function mergeDanfeSources(
       const source = origin ? `${part.source}#${origin}` : part.source;
       const key = normalized.toLowerCase();
       const sources = seenSources.get(key) ?? new Set<string>();
-      if (sources.size > 0 && !sources.has(source)) continue;
+      const sourceBase = source.split("#", 1)[0];
+      const sameRegionPass =
+        sourceBase.startsWith("regiao:") &&
+        [...sources].some((existing) => existing.startsWith(`${sourceBase}#`));
+      // Leituras principal/suplementares da MESMA região devem permanecer
+      // separadas mesmo quando o texto coincide: podem ser duas linhas físicas
+      // legítimas do mesmo produto, e a reconciliação posterior as pareia 1:1.
+      if (sources.size > 0 && !sources.has(source) && !sameRegionPass) continue;
       sources.add(source);
       seenSources.set(key, sources);
       lines.push({ text: normalized, source });
@@ -3777,17 +3784,17 @@ function fillFieldsFromAlternativeReading(
  * Duas linhas legítimas repetidas continuam sendo dois itens.
  */
 function mergeSameRegionProductReadings<T extends DanfeItem & { source?: string }>(items: T[]): T[] {
-  const groups = new Map<string, { principal: T[]; supplemental: Map<string, T[]> }>();
+  const groups = new Map<string, { principal: T[]; supplemental: T[] }>();
   for (const item of items) {
     const parsed = parseProductRegionSource(item.source);
     if (!parsed) continue;
-    const group = groups.get(parsed.base) ?? { principal: [], supplemental: new Map<string, T[]>() };
+    const group = groups.get(parsed.base) ?? { principal: [], supplemental: [] };
     if (parsed.kind === "principal") {
       group.principal.push(item);
     } else {
-      const list = group.supplemental.get(parsed.pass) ?? [];
-      list.push(item);
-      group.supplemental.set(parsed.pass, list);
+      // Agrega todas as faixas suplementares da região antes do pareamento.
+      // Cada linha ainda mantém seu sufixo de origem no próprio item.
+      group.supplemental.push(item);
     }
     groups.set(parsed.base, group);
   }
@@ -3799,46 +3806,44 @@ function mergeSameRegionProductReadings<T extends DanfeItem & { source?: string 
   };
 
   for (const group of groups.values()) {
-    for (const supplemental of group.supplemental.values()) {
-      const principalByIdentity = new Map<string, T[]>();
-      for (const item of group.principal) {
-        if (absorbed.has(item)) continue;
-        const key = identityKey(item);
-        const list = principalByIdentity.get(key) ?? [];
-        list.push(item);
-        principalByIdentity.set(key, list);
-      }
-      const supplementalByIdentity = new Map<string, T[]>();
-      for (const item of supplemental) {
-        const key = identityKey(item);
-        const list = supplementalByIdentity.get(key) ?? [];
-        list.push(item);
-        supplementalByIdentity.set(key, list);
-      }
-      for (const [key, incomingList] of supplementalByIdentity) {
-        const targetList = principalByIdentity.get(key) ?? [];
-        // Contagem diferente = ambíguo: não funde automaticamente.
-        if (targetList.length === 0 || targetList.length !== incomingList.length) continue;
-        for (let i = 0; i < targetList.length; i++) {
-          const target = targetList[i];
-          const incoming = incomingList[i];
-          if (absorbed.has(target) || absorbed.has(incoming)) continue;
-          if (!sameRegionLinesAreAlternatives(target, incoming)) continue;
-          fillFieldsFromAlternativeReading(target, incoming);
-          const rawLines = [...new Set([
-            target.rawLine,
-            ...(incoming.rawLine ? [incoming.rawLine] : []),
-          ].filter((line): line is string => Boolean(line)))];
-          target.rawLine = rawLines.join("\n[leitura OCR alternativa]\n");
-          if (target.quantity > 0 && target.unit && target.unitValue > 0 && target.totalValue > 0) {
-            target.ocrPending = false;
-          }
-          const notes = itemReviewNotes({ ...target, recovered: true });
-          notes.push("Item reconstruído a partir de leituras OCR alternativas — confira antes de confirmar.");
-          target.needsReview = true;
-          target.reviewNotes = [...new Set(notes)];
-          absorbed.add(incoming);
+    const principalByIdentity = new Map<string, T[]>();
+    for (const item of group.principal) {
+      const key = identityKey(item);
+      const list = principalByIdentity.get(key) ?? [];
+      list.push(item);
+      principalByIdentity.set(key, list);
+    }
+    const supplementalByIdentity = new Map<string, T[]>();
+    for (const item of group.supplemental) {
+      const key = identityKey(item);
+      const list = supplementalByIdentity.get(key) ?? [];
+      list.push(item);
+      supplementalByIdentity.set(key, list);
+    }
+
+    for (const [key, incomingList] of supplementalByIdentity) {
+      const targetList = principalByIdentity.get(key) ?? [];
+      // Contagem diferente = ambíguo: não funde automaticamente.
+      if (targetList.length === 0 || targetList.length !== incomingList.length) continue;
+      for (let i = 0; i < targetList.length; i++) {
+        const target = targetList[i];
+        const incoming = incomingList[i];
+        if (absorbed.has(target) || absorbed.has(incoming)) continue;
+        if (!sameRegionLinesAreAlternatives(target, incoming)) continue;
+        fillFieldsFromAlternativeReading(target, incoming);
+        const rawLines = [...new Set([
+          target.rawLine,
+          ...(incoming.rawLine ? [incoming.rawLine] : []),
+        ].filter((line): line is string => Boolean(line)))];
+        target.rawLine = rawLines.join("\n[leitura OCR alternativa]\n");
+        if (target.quantity > 0 && target.unit && target.unitValue > 0 && target.totalValue > 0) {
+          target.ocrPending = false;
         }
+        const notes = itemReviewNotes({ ...target, recovered: true });
+        notes.push("Item reconstruído a partir de leituras OCR alternativas — confira antes de confirmar.");
+        target.needsReview = true;
+        target.reviewNotes = [...new Set(notes)];
+        absorbed.add(incoming);
       }
     }
   }
